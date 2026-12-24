@@ -14,8 +14,9 @@ Sarvam's Translate, STT, and TTS APIs currently cover English + India's 22 sched
 3. Reads it aloud slowly (`pace=0.85`) via **Bulbul (`bulbul:v3`)** using `hi-IN`
 4. Includes a **Hindi backup** toggle so family can double-check easily
 
-## All 5 Sarvam AI Products Used
+## All 6 Sarvam AI Products Used
 - **Document AI (`Sarvam Vision`)** — Extracts text from uploaded PDFs or photos (`/doc-ai/v1/job/parse`)
+- **Sarvam Prism (`sarvam-prism`)** — Scam/phishing risk, urgency level & family-alert probability shield (`/v2/systemone`)
 - **Mayura (`mayura:v1`)** — Translates into Hindi or 10 other Indian languages (`/translate`)
 - **Sarvam 105B (`sarvam-105b`)** — Simplifies jargon, adapts to Mewari, answers follow-up questions, drafts WhatsApp family summary (`/v2/chat/completions`)
 - **Bulbul (`bulbul:v3`)** — Slow, warm text-to-speech playback for elders (`/text-to-speech`)

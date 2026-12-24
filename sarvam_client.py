@@ -1,11 +1,12 @@
 """REST client for Sarvam AI APIs used by GharSaathi.
 
-Sarvam products used (all 5!):
+Sarvam products used (all 6!):
 1. Document AI (Sarvam Vision) - Parse PDFs / photos of prescriptions, bills, letters
-2. Mayura (mayura:v1)          - Translate parsed English text into Indian languages
-3. Sarvam 105B (sarvam-105b)   - Simplify jargon + Mewari dialect adaptation + Q&A + family summary
-4. Bulbul (bulbul:v3)          - Slow, warm Text-to-Speech read-aloud for grandparents
-5. Saaras (saaras:v4)          - Speech-to-Text for grandparent voice questions
+2. Sarvam Prism (Decisions)    - Scam / phishing, urgency & family-alert shield with probabilities
+3. Mayura (mayura:v1)          - Translate parsed English text into Indian languages
+4. Sarvam 105B (sarvam-105b)   - Simplify jargon + Mewari dialect adaptation + Q&A + family summary
+5. Bulbul (bulbul:v3)          - Slow, warm Text-to-Speech read-aloud for grandparents
+6. Saaras (saaras:v4)          - Speech-to-Text for grandparent voice questions
 """
 
 from __future__ import annotations
@@ -217,7 +218,68 @@ def parse_document(
 
 
 # ---------------------------------------------------------------------------
-# 2. Mayura Translation (mayura:v1)
+# 2. Sarvam Prism (Decisions API) — Scam & Urgency Shield
+# ---------------------------------------------------------------------------
+def assess_safety_and_urgency(
+    document_text: str,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Run Sarvam Prism to score scam risk, urgency, and whether to alert family."""
+    key = get_api_key(api_key)
+    payload = {
+        "model": "sarvam-prism",
+        "state": document_text.strip()[:3000],
+        "questions": {
+            "is_scam": {
+                "type": "noul",
+                "instructions": (
+                    "Is this SMS, letter, or document likely a scam, phishing attempt, "
+                    "fraudulent KYC warning, fake prize/refund, or asking for OTP/PIN/money "
+                    "via a suspicious link or unknown phone number?"
+                ),
+            },
+            "alert_family": {
+                "type": "noul",
+                "instructions": (
+                    "Should an elderly grandparent share this document with their adult "
+                    "children or family members for review or action?"
+                ),
+            },
+            "urgency": {
+                "type": "choice",
+                "instructions": "How urgent is this document for the reader?",
+                "criteria": {
+                    "no_rush": "Informational only, no immediate deadline or threat.",
+                    "this_week": "Normal action needed soon, such as paying a regular bill or visiting a doctor in days/weeks.",
+                    "urgent_today": "High urgency, imminent deadline, medical warning, account block threat, or suspected scam.",
+                },
+            },
+        },
+    }
+    response = requests.post(
+        f"{BASE_URL}/v2/systemone",
+        headers=_headers(key),
+        json=payload,
+        timeout=45,
+    )
+    _raise_for_api_error(response, "Sarvam Prism")
+
+    answers = response.json().get("answers") or {}
+    scam_prob = float((answers.get("is_scam") or {}).get("noul", 0.0))
+    family_prob = float((answers.get("alert_family") or {}).get("noul", 0.0))
+    urgency_choice = str((answers.get("urgency") or {}).get("choice", "no_rush"))
+    urgency_probs = (answers.get("urgency") or {}).get("probabilities") or {}
+
+    return {
+        "scam_prob": max(0.0, min(1.0, scam_prob)),
+        "alert_family_prob": max(0.0, min(1.0, family_prob)),
+        "urgency": urgency_choice,
+        "urgency_probs": urgency_probs,
+    }
+
+
+# ---------------------------------------------------------------------------
+# 3. Mayura Translation (mayura:v1)
 # ---------------------------------------------------------------------------
 def translate_text(
     text: str,

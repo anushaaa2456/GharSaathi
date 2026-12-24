@@ -17,6 +17,7 @@ from sarvam_client import (
     TTS_SPEAKERS,
     SarvamError,
     answer_followup_question,
+    assess_safety_and_urgency,
     explain_document_for_grandparents,
     parse_document,
     synthesize_speech,
@@ -50,6 +51,11 @@ SAMPLE_DOCS: dict[str, str] = {
         "is due for annual submission before 31 Jan 2027. Kindly visit your nearest "
         "branch with Aadhaar & PPO number, or submit online via Jeevan Pramaan app, "
         "to ensure uninterrupted monthly pension credit. Never share your OTP with anyone."
+    ),
+    "🚨 Sample Fake KYC Scam SMS": (
+        "URGENT!! Your SBI Bank account XX4821 will be BLOCKED within 2 hours because "
+        "PAN KYC is expired. Click immediately: http://sbi-kyc-verify-now.xyz and enter "
+        "your OTP + ATM PIN to avoid penalty Rs 5000. Call officer on 98XXXXXX12 now."
     ),
 }
 
@@ -139,6 +145,7 @@ st.markdown(
         <p>Snap any confusing prescription, bill, or bank letter — hear it explained warmly in <strong>Mewari</strong> or your mother tongue, and keep family in the loop.</p>
         <div class="gs-pills">
             <span class="gs-pill">Document AI</span>
+            <span class="gs-pill">Sarvam Prism · Scam Shield</span>
             <span class="gs-pill">Mayura Translate</span>
             <span class="gs-pill">Sarvam 105B</span>
             <span class="gs-pill">Bulbul v3 TTS</span>
@@ -154,6 +161,7 @@ def init_state() -> None:
     st.session_state.setdefault("doc_text", "")
     st.session_state.setdefault("translated_text", "")
     st.session_state.setdefault("result", None)
+    st.session_state.setdefault("safety", None)
     st.session_state.setdefault("summary_audio", None)
     st.session_state.setdefault("qa_history", [])
     st.session_state.setdefault("last_q_audio_sig", None)
@@ -195,6 +203,7 @@ with st.sidebar:
         if st.button(label, key=f"sample_{label}", use_container_width=True):
             st.session_state.doc_text = text
             st.session_state.result = None
+            st.session_state.safety = None
             st.session_state.summary_audio = None
             st.session_state.qa_history = []
             st.session_state.q_draft = ""
@@ -220,6 +229,7 @@ if uploaded is not None:
                 )
                 st.session_state.doc_text = extracted
                 st.session_state.result = None
+                st.session_state.safety = None
                 st.session_state.summary_audio = None
                 st.session_state.qa_history = []
                 st.success("Read the paper! Now click **Explain & Read Aloud** below.")
@@ -243,21 +253,26 @@ if explain_clicked:
         st.warning("Upload a document, pick a sample paper, or paste some text first.")
     else:
         try:
-            with st.spinner(f"Step 1/3 · Translating with Mayura ({lang_cfg['code']})..."):
+            with st.spinner("Step 1/4 · Checking scam & urgency risk with Sarvam Prism..."):
+                try:
+                    safety = assess_safety_and_urgency(doc_text, api_key=active_key or None)
+                except SarvamError:
+                    safety = None
+            with st.spinner(f"Step 2/4 · Translating with Mayura ({lang_cfg['code']})..."):
                 translated = translate_text(
                     doc_text,
                     target_language_code=lang_cfg["code"],
                     source_language_code="auto",
                     api_key=active_key or None,
                 )
-            with st.spinner(f"Step 2/3 · Simplifying into {language_label} with Sarvam 105B..."):
+            with st.spinner(f"Step 3/4 · Simplifying into {language_label} with Sarvam 105B..."):
                 result = explain_document_for_grandparents(
                     original_text=doc_text,
                     translated_text=translated,
                     language_label=language_label,
                     api_key=active_key or None,
                 )
-            with st.spinner("Step 3/3 · Recording warm voice note with Bulbul v3..."):
+            with st.spinner("Step 4/4 · Recording warm voice note with Bulbul v3..."):
                 audio = synthesize_speech(
                     text=result["spoken_summary"],
                     language_code=lang_cfg["code"],
@@ -267,6 +282,7 @@ if explain_clicked:
                 )
             st.session_state.translated_text = translated
             st.session_state.result = result
+            st.session_state.safety = safety
             st.session_state.summary_audio = audio
             st.session_state.qa_history = []
             st.session_state.q_draft = ""
@@ -281,6 +297,27 @@ if st.session_state.result:
     res: dict[str, Any] = st.session_state.result
     st.divider()
     st.markdown("### 2. Easy Explanation (Large Print)")
+
+    # Sarvam Prism Scam & Urgency Shield
+    safety = st.session_state.get("safety")
+    if safety:
+        scam_pct = round(safety["scam_prob"] * 100)
+        family_pct = round(safety["alert_family_prob"] * 100)
+        urgency_labels = {
+            "no_rush": "🟢 No rush",
+            "this_week": "🟡 Action this week",
+            "urgent_today": "🔴 Urgent today",
+        }
+        urgency_badge = urgency_labels.get(safety["urgency"], safety["urgency"])
+        if safety["scam_prob"] >= 0.5:
+            st.error(
+                f"🚨 **SCAM WARNING ({scam_pct}% likelihood — Sarvam Prism):** "
+                "Do **NOT** click any link or share your OTP/PIN. Check with your family first!"
+            )
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Scam risk", f"{scam_pct}%")
+        m2.metric("Urgency", urgency_badge)
+        m3.metric("Share with family", f"{family_pct}%")
 
     if st.session_state.summary_audio:
         st.caption("▶️ Tap play to listen slowly:")
@@ -310,7 +347,10 @@ if st.session_state.result:
         with st.expander("See Hindi version (for easy double-checking)"):
             st.write(res["hindi_backup"])
 
-    with st.expander("👨‍👩‍👧 Share summary with family on WhatsApp"):
+    expand_wa = bool(
+        safety and (safety["scam_prob"] >= 0.5 or safety["alert_family_prob"] >= 0.6)
+    )
+    with st.expander("👨‍👩‍👧 Share summary with family on WhatsApp", expanded=expand_wa):
         wa_text = res.get("family_whatsapp_summary") or res.get("headline", "")
         st.text_area("Family summary", value=wa_text, height=100, label_visibility="collapsed")
         wa_url = f"https://wa.me/?text={quote(wa_text)}"
