@@ -1,0 +1,468 @@
+"""REST client for Sarvam AI APIs used by GharSaathi.
+
+Sarvam products used (all 5!):
+1. Document AI (Sarvam Vision) - Parse PDFs / photos of prescriptions, bills, letters
+2. Mayura (mayura:v1)          - Translate parsed English text into Indian languages
+3. Sarvam 105B (sarvam-105b)   - Simplify jargon + Mewari dialect adaptation + Q&A + family summary
+4. Bulbul (bulbul:v3)          - Slow, warm Text-to-Speech read-aloud for grandparents
+5. Saaras (saaras:v4)          - Speech-to-Text for grandparent voice questions
+"""
+
+from __future__ import annotations
+
+import base64
+import json
+import os
+import re
+import time
+from typing import Any
+
+import requests
+
+BASE_URL = "https://api.sarvam.ai"
+
+# Language options -> (Mayura/TTS/STT BCP-47 code, experimental dialect flag, prompt hint)
+LANGUAGES: dict[str, dict[str, Any]] = {
+    "Mewari (मेवाड़ी · Experimental)": {
+        "code": "hi-IN",
+        "dialect": "mewari",
+        "prompt_hint": (
+            "Write in warm, respectful, everyday Mewari (Rajasthani spoken around "
+            "Udaipur, Chittorgarh, Bhilwara, Rajsamand) using Devanagari script. "
+            "Address the elder warmly (e.g., 'बासा' / 'थे'). Use natural Mewari grammar "
+            "and words (like 'थांने', 'अठे', 'इण', 'कदी', 'घणो', 'हुवै', 'राखजो', 'लेणो', "
+            "'बिलास' avoided — keep numbers, dates, medicine names, and rupee amounts crystal "
+            "clear!). Keep sentences very short and easy to understand."
+        ),
+    },
+    "Hindi (हिन्दी)": {
+        "code": "hi-IN",
+        "dialect": None,
+        "prompt_hint": (
+            "Write in very simple, warm, respectful Hindi (Devanagari script) using "
+            "'आप'. Avoid English jargon except medicine names, rupee amounts, and dates."
+        ),
+    },
+    "Gujarati (ગુજરાતી)": {
+        "code": "gu-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, respectful Gujarati.",
+    },
+    "Marathi (मराठी)": {
+        "code": "mr-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, respectful Marathi.",
+    },
+    "Tamil (தமிழ்)": {
+        "code": "ta-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, respectful Tamil.",
+    },
+    "Telugu (తెలుగు)": {
+        "code": "te-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, respectful Telugu.",
+    },
+    "Kannada (ಕನ್ನಡ)": {
+        "code": "kn-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, respectful Kannada.",
+    },
+    "Bengali (বাংলা)": {
+        "code": "bn-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, respectful Bengali.",
+    },
+    "Malayalam (മലയാളം)": {
+        "code": "ml-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, respectful Malayalam.",
+    },
+    "Punjabi (ਪੰਜਾਬੀ)": {
+        "code": "pa-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, respectful Punjabi.",
+    },
+    "Odia (ଓଡ଼ିଆ)": {
+        "code": "od-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, respectful Odia.",
+    },
+    "English (Simple)": {
+        "code": "en-IN",
+        "dialect": None,
+        "prompt_hint": "Write in very simple, warm, large-print-friendly Indian English.",
+    },
+}
+
+TTS_SPEAKERS = ["priya", "shubh", "ritu", "kavya", "simran", "aditya", "rahul"]
+
+
+class SarvamError(RuntimeError):
+    """Raised when a Sarvam API request fails."""
+
+
+def get_api_key(override: str | None = None) -> str:
+    """Return the Sarvam API key from an explicit override or environment."""
+    key = (override or os.getenv("SARVAM_API_KEY", "")).strip()
+    if not key or key == "your_sarvam_api_key_here":
+        raise SarvamError(
+            "Missing SARVAM_API_KEY. Create one at "
+            "https://indus.sarvam.ai/key-management and add it to .env or the sidebar."
+        )
+    return key
+
+
+def _headers(api_key: str, json_content: bool = True) -> dict[str, str]:
+    headers = {"api-subscription-key": api_key}
+    if json_content:
+        headers["Content-Type"] = "application/json"
+    return headers
+
+
+def _raise_for_api_error(response: requests.Response, service: str) -> None:
+    if response.ok:
+        return
+    try:
+        detail = response.json()
+    except ValueError:
+        detail = response.text.strip()[:400]
+    raise SarvamError(f"{service} failed ({response.status_code}): {detail}")
+
+
+def _extract_json(raw_text: str) -> dict[str, Any]:
+    """Parse JSON safely even if wrapped in markdown fences."""
+    cleaned = raw_text.strip()
+    fence_match = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, flags=re.DOTALL)
+    if fence_match:
+        cleaned = fence_match.group(1)
+    else:
+        start = cleaned.find("{")
+        end = cleaned.rfind("}")
+        if start != -1 and end > start:
+            cleaned = cleaned[start : end + 1]
+    try:
+        return json.loads(cleaned)
+    except json.JSONDecodeError as exc:
+        raise SarvamError(f"Could not parse JSON from Sarvam 105B: {raw_text[:400]}") from exc
+
+
+# ---------------------------------------------------------------------------
+# 1. Document AI (Sarvam Vision)
+# ---------------------------------------------------------------------------
+def parse_document(
+    file_bytes: bytes,
+    filename: str,
+    mime_type: str = "application/pdf",
+    language: str = "en-IN",
+    api_key: str | None = None,
+    poll_interval: float = 2.0,
+    max_wait: float = 90.0,
+) -> str:
+    """Upload a PDF/image to Sarvam Document AI, poll until done, return extracted text."""
+    key = get_api_key(api_key)
+    files = [("file", (filename, file_bytes, mime_type))]
+    data = {"language": language, "output_format": "md"}
+
+    submit = requests.post(
+        f"{BASE_URL}/doc-ai/v1/job/parse",
+        headers=_headers(key, json_content=False),
+        files=files,
+        data=data,
+        timeout=60,
+    )
+    _raise_for_api_error(submit, "Document AI submit")
+    job_id = submit.json().get("job_id")
+    if not job_id:
+        raise SarvamError(f"Document AI did not return a job_id: {submit.text[:300]}")
+
+    deadline = time.monotonic() + max_wait
+    status = "pending"
+    while time.monotonic() < deadline:
+        poll = requests.get(
+            f"{BASE_URL}/doc-ai/v1/job/{job_id}/status",
+            headers=_headers(key, json_content=False),
+            timeout=30,
+        )
+        _raise_for_api_error(poll, "Document AI status")
+        status = str(poll.json().get("status", "")).lower()
+        if status in {"completed", "partially_completed"}:
+            break
+        if status in {"failed", "rejected"}:
+            raise SarvamError(f"Document AI job {status}: {poll.text[:300]}")
+        time.sleep(poll_interval)
+    else:
+        raise SarvamError("Document AI timed out. Try a smaller file or paste the text directly.")
+
+    results = requests.get(
+        f"{BASE_URL}/doc-ai/v1/job/{job_id}/results",
+        headers=_headers(key, json_content=False),
+        timeout=60,
+    )
+    _raise_for_api_error(results, "Document AI results")
+
+    payload = results.json()
+    chunks: list[str] = []
+    for doc in payload.get("documents", []):
+        for page in doc.get("pages", []):
+            blocks = sorted(page.get("blocks", []), key=lambda b: b.get("reading_order", 0))
+            for block in blocks:
+                text = (block.get("text") or "").strip()
+                if text:
+                    chunks.append(text)
+    extracted = "\n".join(chunks).strip()
+    if not extracted:
+        raise SarvamError("Document AI finished, but no readable text was found.")
+    return extracted
+
+
+# ---------------------------------------------------------------------------
+# 2. Mayura Translation (mayura:v1)
+# ---------------------------------------------------------------------------
+def translate_text(
+    text: str,
+    target_language_code: str = "hi-IN",
+    source_language_code: str = "auto",
+    api_key: str | None = None,
+) -> str:
+    """Translate text (up to 950 chars per chunk) using Sarvam Mayura v1."""
+    key = get_api_key(api_key)
+    cleaned = text.strip()
+    if not cleaned:
+        return ""
+    if target_language_code == "en-IN":
+        return cleaned
+
+    # Chunk neatly to stay safely below Mayura's 1,000-character limit
+    pieces: list[str] = []
+    remaining = cleaned[:2800]
+    while remaining:
+        if len(remaining) <= 950:
+            pieces.append(remaining)
+            break
+        split_at = remaining.rfind("\n", 0, 950)
+        if split_at == -1:
+            split_at = remaining.rfind(" ", 0, 950)
+        if split_at == -1:
+            split_at = 950
+        pieces.append(remaining[:split_at].strip())
+        remaining = remaining[split_at:].strip()
+
+    translated_parts: list[str] = []
+    for chunk in pieces:
+        payload = {
+            "input": chunk,
+            "source_language_code": source_language_code,
+            "target_language_code": target_language_code,
+            "model": "mayura:v1",
+        }
+        response = requests.post(
+            f"{BASE_URL}/translate",
+            headers=_headers(key),
+            json=payload,
+            timeout=60,
+        )
+        _raise_for_api_error(response, "Mayura Translate")
+        part = (response.json().get("translated_text") or "").strip()
+        if part:
+            translated_parts.append(part)
+
+    return "\n".join(translated_parts)
+
+
+# ---------------------------------------------------------------------------
+# 3. Sarvam 105B — Simplify + Mewari Adaptation + Family Summary + Q&A
+# ---------------------------------------------------------------------------
+def explain_document_for_grandparents(
+    original_text: str,
+    translated_text: str,
+    language_label: str = "Mewari (मेवाड़ी · Experimental)",
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Turn a confusing document into warm, simple, large-print guidance + family summary."""
+    key = get_api_key(api_key)
+    lang_cfg = LANGUAGES.get(language_label, LANGUAGES["Hindi (हिन्दी)"])
+
+    system_prompt = f"""You are GharSaathi, a kind, patient family helper explaining confusing documents (prescriptions, lab reports, electricity bills, bank/pension letters) to Indian grandparents.
+
+Language rule: {lang_cfg["prompt_hint"]}
+
+Important safety & clarity rules:
+- Preserve EVERY number, date, dosage, time, and rupee amount EXACTLY from the original document. Never invent medical advice or change dosages.
+- If it is a medical document, gently remind them to double-check with the doctor or family before changing any medicine.
+- Avoid scary jargon. Use short, reassuring sentences.
+- Also provide a crisp `hindi_backup` (simple Hindi in Devanagari) so family members or elders can double-check easily.
+- Also provide a short `family_whatsapp_summary` in simple English (3-4 lines) so the elder can tap one button to keep their kids/grandkids updated.
+- Write `spoken_summary` (3-4 short conversational sentences, plain text, no markdown/emojis/bullets) that sounds warm and clear when read aloud via TTS.
+
+Return ONLY valid JSON matching this exact schema (no markdown fences):
+{{
+  "doc_type": "e.g., Medicine Prescription / Electricity Bill / Bank Letter / Lab Report",
+  "headline": "Short comforting 1-line summary in target language",
+  "simple_points": ["Short point 1", "Short point 2", "Short point 3"],
+  "important_dates_or_amounts": ["Key date/amount/dosage preserved accurately"],
+  "safety_note": "Gentle reminder (e.g., check with doctor / pay before due date)",
+  "hindi_backup": "Simple 2-3 sentence Hindi summary in Devanagari",
+  "spoken_summary": "Warm 3-4 sentences to read aloud via TTS",
+  "family_whatsapp_summary": "Short English summary ready to forward on WhatsApp"
+}}"""
+
+    user_content = (
+        f"Original document text:\n{original_text.strip()[:3000]}\n\n"
+        f"Initial translation (reference):\n{translated_text.strip()[:2500]}"
+    )
+
+    payload = {
+        "model": "sarvam-105b",
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_content},
+        ],
+        "temperature": 0.3,
+        "max_tokens": 1400,
+    }
+    response = requests.post(
+        f"{BASE_URL}/v2/chat/completions",
+        headers=_headers(key),
+        json=payload,
+        timeout=90,
+    )
+    _raise_for_api_error(response, "Sarvam 105B")
+
+    data = response.json()
+    try:
+        content = data["choices"][0]["message"]["content"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise SarvamError(f"Unexpected Sarvam 105B response shape: {data}") from exc
+
+    parsed = _extract_json(content)
+    return {
+        "doc_type": str(parsed.get("doc_type") or "Document"),
+        "headline": str(parsed.get("headline") or ""),
+        "simple_points": [str(x) for x in (parsed.get("simple_points") or []) if str(x).strip()],
+        "important_dates_or_amounts": [
+            str(x) for x in (parsed.get("important_dates_or_amounts") or []) if str(x).strip()
+        ],
+        "safety_note": str(parsed.get("safety_note") or ""),
+        "hindi_backup": str(parsed.get("hindi_backup") or ""),
+        "spoken_summary": str(parsed.get("spoken_summary") or parsed.get("headline") or ""),
+        "family_whatsapp_summary": str(parsed.get("family_whatsapp_summary") or ""),
+    }
+
+
+def answer_followup_question(
+    original_text: str,
+    question: str,
+    language_label: str = "Mewari (मेवाड़ी · Experimental)",
+    api_key: str | None = None,
+) -> dict[str, str]:
+    """Answer a grandparent's spoken/typed question strictly from the document."""
+    key = get_api_key(api_key)
+    lang_cfg = LANGUAGES.get(language_label, LANGUAGES["Hindi (हिन्दी)"])
+
+    system_prompt = f"""You are GharSaathi, answering a grandparent's question about their own document.
+Language rule: {lang_cfg["prompt_hint"]}
+
+Rules:
+- Answer ONLY using facts in the document. If something isn't mentioned, say kindly that it's not written in this paper and suggest asking the doctor or family.
+- Preserve every number, date, dosage, and rupee amount accurately.
+- Keep it warm, short (2-3 sentences), plain text (no markdown or emojis) so it reads aloud naturally via TTS.
+
+Return ONLY valid JSON:
+{{
+  "answer": "Warm 2-3 sentence answer in the target language",
+  "hindi_backup": "Short simple Hindi version in Devanagari"
+}}"""
+
+    payload = {
+        "model": "sarvam-105b",
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {
+                "role": "user",
+                "content": f"Document:\n{original_text.strip()[:3000]}\n\nGrandparent's question: {question.strip()}",
+            },
+        ],
+        "temperature": 0.2,
+        "max_tokens": 600,
+    }
+    response = requests.post(
+        f"{BASE_URL}/v2/chat/completions",
+        headers=_headers(key),
+        json=payload,
+        timeout=60,
+    )
+    _raise_for_api_error(response, "Sarvam 105B Q&A")
+
+    content = response.json()["choices"][0]["message"]["content"]
+    parsed = _extract_json(content)
+    return {
+        "answer": str(parsed.get("answer") or ""),
+        "hindi_backup": str(parsed.get("hindi_backup") or ""),
+    }
+
+
+# ---------------------------------------------------------------------------
+# 4. Saaras v4 — Speech-to-Text
+# ---------------------------------------------------------------------------
+def transcribe_audio(
+    audio_bytes: bytes,
+    filename: str = "question.wav",
+    mime_type: str = "audio/wav",
+    language_code: str | None = None,
+    mode: str = "codemix",
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Transcribe a grandparent's spoken question using Sarvam Saaras v4."""
+    key = get_api_key(api_key)
+    data: dict[str, str] = {"model": "saaras:v4", "mode": mode}
+    if language_code:
+        data["language_code"] = language_code
+    files = {"file": (filename, audio_bytes, mime_type)}
+
+    response = requests.post(
+        f"{BASE_URL}/speech-to-text",
+        headers=_headers(key, json_content=False),
+        data=data,
+        files=files,
+        timeout=60,
+    )
+    _raise_for_api_error(response, "Saaras STT")
+    return response.json()
+
+
+# ---------------------------------------------------------------------------
+# 5. Bulbul v3 — Slow, Warm Text-to-Speech
+# ---------------------------------------------------------------------------
+def synthesize_speech(
+    text: str,
+    language_code: str = "hi-IN",
+    speaker: str = "priya",
+    pace: float = 0.85,
+    api_key: str | None = None,
+) -> bytes:
+    """Convert simplified text into slow, clear WAV audio bytes using Bulbul v3."""
+    key = get_api_key(api_key)
+    safe_text = text.strip()[:2400]
+    if not safe_text:
+        raise SarvamError("Nothing to read aloud.")
+
+    payload = {
+        "text": safe_text,
+        "language_code": language_code,
+        "model": "bulbul:v3",
+        "speaker": speaker,
+        "pace": pace,
+    }
+    response = requests.post(
+        f"{BASE_URL}/text-to-speech",
+        headers=_headers(key),
+        json=payload,
+        timeout=60,
+    )
+    _raise_for_api_error(response, "Bulbul TTS")
+
+    audios = response.json().get("audios") or []
+    if not audios:
+        raise SarvamError("Bulbul TTS returned no audio.")
+    return base64.b64decode(audios[0])
