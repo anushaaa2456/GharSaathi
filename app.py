@@ -23,6 +23,7 @@ from sarvam_client import (
     answer_followup_question,
     assess_safety_and_urgency,
     explain_document_for_grandparents,
+    help_with_anything,
     parse_document,
     synthesize_speech,
     transcribe_audio,
@@ -118,7 +119,10 @@ st.set_page_config(
 
 
 def init_state() -> None:
+    st.session_state.setdefault("mode", "paper")
     st.session_state.setdefault("doc_text", "")
+    st.session_state.setdefault("other_help_text", "")
+    st.session_state.setdefault("last_other_audio_sig", None)
     st.session_state.setdefault("translated_text", "")
     st.session_state.setdefault("result", None)
     st.session_state.setdefault("safety", None)
@@ -130,7 +134,10 @@ def init_state() -> None:
 
 
 def reset_all() -> None:
+    st.session_state.mode = "paper"
     st.session_state.doc_text = ""
+    st.session_state.other_help_text = ""
+    st.session_state.last_other_audio_sig = None
     st.session_state.translated_text = ""
     st.session_state.result = None
     st.session_state.safety = None
@@ -400,7 +407,7 @@ st.markdown(
     </style>
     <div class="gs-hero">
         <h1>🏡 GharSaathi</h1>
-        <p>Show any confusing doctor slip, bill, or bank message. Hear it clearly in simple <strong>{html.escape(language_label.split(" ")[0])}</strong>, and stay safe from scams.</p>
+        <p>Show any confusing paper or ask for help with anything. Hear warm, simple answers in <strong>{html.escape(language_label.split(" ")[0])}</strong>, and stay close to family.</p>
     </div>
     """,
     unsafe_allow_html=True,
@@ -415,10 +422,10 @@ with reset_col:
         reset_all()
         st.rerun()
 
-# Step 1: Add the paper
-st.markdown('<div class="gs-step">1. Show or paste your paper</div>', unsafe_allow_html=True)
+# Step 1: Choose a sample paper, upload one, OR tap Other Help for anything else
+st.markdown('<div class="gs-step">1. How can I help you today?</div>', unsafe_allow_html=True)
 st.markdown(
-    '<div class="gs-hint">Tap a sample below to try it right away, upload a photo/PDF, or paste a message.</div>',
+    '<div class="gs-hint">Tap a sample paper below, or tap <strong>Other Help</strong> to ask about anything at all.</div>',
     unsafe_allow_html=True,
 )
 
@@ -428,6 +435,7 @@ row2 = st.columns(2)
 for col, (label, text) in zip(row1 + row2, sample_items):
     with col:
         if st.button(label, key=f"sample_{label}", use_container_width=True):
+            st.session_state.mode = "paper"
             st.session_state.doc_text = text
             st.session_state.result = None
             st.session_state.safety = None
@@ -436,93 +444,182 @@ for col, (label, text) in zip(row1 + row2, sample_items):
             st.session_state.q_draft = ""
             st.rerun()
 
-uploaded = st.file_uploader(
-    "Upload a photo or PDF of your paper",
-    type=["pdf", "png", "jpg", "jpeg"],
-)
+if st.button(
+    "💬 Other Help (Ask About Anything!)",
+    key="btn_other_help",
+    type="primary" if st.session_state.mode == "other" else "secondary",
+    use_container_width=True,
+):
+    st.session_state.mode = "other"
+    st.session_state.result = None
+    st.session_state.safety = None
+    st.session_state.summary_audio = None
+    st.session_state.qa_history = []
+    st.rerun()
 
-if uploaded is not None:
-    if st.button("📖 Read Words From This Photo / PDF", use_container_width=True):
-        with st.spinner("Reading your paper carefully..."):
+if st.session_state.mode == "other":
+    st.markdown('<div class="gs-step">2. Speak or type what you need help with</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="gs-hint">Examples: "How do I send a photo on WhatsApp?", "Someone called asking for my OTP", "Write a birthday message for my grandson".</div>',
+        unsafe_allow_html=True,
+    )
+
+    other_audio = st.audio_input("Tap to speak what you need", key="other_help_mic")
+    if other_audio is not None:
+        o_bytes = other_audio.getvalue()
+        o_sig = (len(o_bytes), hash(o_bytes[:2048]))
+        if o_sig != st.session_state.last_other_audio_sig:
+            with st.spinner("Listening carefully..."):
+                try:
+                    stt = transcribe_audio(
+                        audio_bytes=o_bytes,
+                        filename=other_audio.name or "help.wav",
+                        mime_type=other_audio.type or "audio/wav",
+                        mode="codemix",
+                        api_key=active_key or None,
+                    )
+                    heard = (stt.get("transcript") or "").strip()
+                    if heard:
+                        st.session_state.other_help_text = heard
+                        st.session_state.last_other_audio_sig = o_sig
+                        st.success(f"I heard: {heard}")
+                    else:
+                        st.warning("I could not hear that clearly. Please try speaking again.")
+                except SarvamError as exc:
+                    st.error(str(exc))
+
+    other_text = st.text_area(
+        "Type what you need help with",
+        value=st.session_state.other_help_text,
+        height=135,
+        placeholder="Tell me anything you need help with...",
+        label_visibility="collapsed",
+    )
+    st.session_state.other_help_text = other_text
+
+    if st.button("🔊 Help Me & Read Aloud", type="primary", use_container_width=True):
+        if not other_text.strip():
+            st.warning("First speak or type what you need help with.")
+        else:
             try:
-                extracted = parse_document(
-                    file_bytes=uploaded.getvalue(),
-                    filename=uploaded.name,
-                    mime_type=uploaded.type or "application/octet-stream",
-                    language="en-IN",
-                    api_key=active_key or None,
-                )
-                st.session_state.doc_text = extracted
-                st.session_state.result = None
-                st.session_state.safety = None
-                st.session_state.summary_audio = None
+                with st.spinner("Checking if this sounds safe..."):
+                    try:
+                        safety = assess_safety_and_urgency(other_text, api_key=active_key or None)
+                    except SarvamError:
+                        safety = None
+                with st.spinner(f"Preparing easy {language_label.split(' ')[0]} help..."):
+                    result = help_with_anything(
+                        user_request=other_text,
+                        language_label=language_label,
+                        api_key=active_key or None,
+                    )
+                with st.spinner("Recording slow, clear voice..."):
+                    audio = synthesize_speech(
+                        text=result["spoken_summary"],
+                        language_code=lang_cfg["code"],
+                        speaker=speaker,
+                        pace=pace,
+                        api_key=active_key or None,
+                    )
+                st.session_state.doc_text = other_text.strip()
+                st.session_state.result = result
+                st.session_state.safety = safety
+                st.session_state.summary_audio = audio
                 st.session_state.qa_history = []
-                st.success("Got it! Now tap the big orange button below.")
+                st.session_state.q_draft = ""
+                st.rerun()
             except SarvamError as exc:
                 st.error(str(exc))
             except Exception as exc:
-                st.error(f"Could not read that file: {exc}")
+                st.error(f"Something went wrong: {exc}")
+else:
+    uploaded = st.file_uploader(
+        "Upload a photo or PDF of your paper",
+        type=["pdf", "png", "jpg", "jpeg"],
+    )
 
-doc_text = st.text_area(
-    "Paper text",
-    value=st.session_state.doc_text,
-    height=155,
-    placeholder="Paste your message, bill, or doctor slip here...",
-    label_visibility="collapsed",
-)
-st.session_state.doc_text = doc_text
-
-# Step 2: One giant button
-st.markdown('<div class="gs-step">2. Listen and understand</div>', unsafe_allow_html=True)
-explain_clicked = st.button(
-    "🔊 Explain Clearly & Read Aloud",
-    type="primary",
-    use_container_width=True,
-)
-
-if explain_clicked:
-    if not doc_text.strip():
-        st.warning("First tap a sample button, upload a photo, or paste a message above.")
-    else:
-        try:
-            with st.spinner("Checking if this paper is safe..."):
+    if uploaded is not None:
+        if st.button("📖 Read Words From This Photo / PDF", use_container_width=True):
+            with st.spinner("Reading your paper carefully..."):
                 try:
-                    safety = assess_safety_and_urgency(doc_text, api_key=active_key or None)
-                except SarvamError:
-                    safety = None
-            with st.spinner("Turning English into simple words..."):
-                translated = translate_text(
-                    doc_text,
-                    target_language_code=lang_cfg["code"],
-                    source_language_code="auto",
-                    api_key=active_key or None,
-                )
-            with st.spinner(f"Preparing easy {language_label.split(' ')[0]} explanation..."):
-                result = explain_document_for_grandparents(
-                    original_text=doc_text,
-                    translated_text=translated,
-                    language_label=language_label,
-                    api_key=active_key or None,
-                )
-            with st.spinner("Recording slow, clear voice..."):
-                audio = synthesize_speech(
-                    text=result["spoken_summary"],
-                    language_code=lang_cfg["code"],
-                    speaker=speaker,
-                    pace=pace,
-                    api_key=active_key or None,
-                )
-            st.session_state.translated_text = translated
-            st.session_state.result = result
-            st.session_state.safety = safety
-            st.session_state.summary_audio = audio
-            st.session_state.qa_history = []
-            st.session_state.q_draft = ""
-            st.rerun()
-        except SarvamError as exc:
-            st.error(str(exc))
-        except Exception as exc:
-            st.error(f"Something went wrong: {exc}")
+                    extracted = parse_document(
+                        file_bytes=uploaded.getvalue(),
+                        filename=uploaded.name,
+                        mime_type=uploaded.type or "application/octet-stream",
+                        language="en-IN",
+                        api_key=active_key or None,
+                    )
+                    st.session_state.doc_text = extracted
+                    st.session_state.result = None
+                    st.session_state.safety = None
+                    st.session_state.summary_audio = None
+                    st.session_state.qa_history = []
+                    st.success("Got it! Now tap the big orange button below.")
+                except SarvamError as exc:
+                    st.error(str(exc))
+                except Exception as exc:
+                    st.error(f"Could not read that file: {exc}")
+
+    doc_text = st.text_area(
+        "Paper text",
+        value=st.session_state.doc_text,
+        height=155,
+        placeholder="Paste your message, bill, or doctor slip here...",
+        label_visibility="collapsed",
+    )
+    st.session_state.doc_text = doc_text
+
+    # Step 2: One giant button
+    st.markdown('<div class="gs-step">2. Listen and understand</div>', unsafe_allow_html=True)
+    explain_clicked = st.button(
+        "🔊 Explain Clearly & Read Aloud",
+        type="primary",
+        use_container_width=True,
+    )
+
+    if explain_clicked:
+        if not doc_text.strip():
+            st.warning("First tap a sample button, upload a photo, or paste a message above.")
+        else:
+            try:
+                with st.spinner("Checking if this paper is safe..."):
+                    try:
+                        safety = assess_safety_and_urgency(doc_text, api_key=active_key or None)
+                    except SarvamError:
+                        safety = None
+                with st.spinner("Turning English into simple words..."):
+                    translated = translate_text(
+                        doc_text,
+                        target_language_code=lang_cfg["code"],
+                        source_language_code="auto",
+                        api_key=active_key or None,
+                    )
+                with st.spinner(f"Preparing easy {language_label.split(' ')[0]} explanation..."):
+                    result = explain_document_for_grandparents(
+                        original_text=doc_text,
+                        translated_text=translated,
+                        language_label=language_label,
+                        api_key=active_key or None,
+                    )
+                with st.spinner("Recording slow, clear voice..."):
+                    audio = synthesize_speech(
+                        text=result["spoken_summary"],
+                        language_code=lang_cfg["code"],
+                        speaker=speaker,
+                        pace=pace,
+                        api_key=active_key or None,
+                    )
+                st.session_state.translated_text = translated
+                st.session_state.result = result
+                st.session_state.safety = safety
+                st.session_state.summary_audio = audio
+                st.session_state.qa_history = []
+                st.session_state.q_draft = ""
+                st.rerun()
+            except SarvamError as exc:
+                st.error(str(exc))
+            except Exception as exc:
+                st.error(f"Something went wrong: {exc}")
 
 # Results section: big audio player first, clear safety banner, high-contrast cream card
 if st.session_state.result:
@@ -593,6 +690,7 @@ if st.session_state.result:
             unsafe_allow_html=True,
         )
 
+    context_label = "your question" if st.session_state.mode == "other" else "your paper"
     if res.get("safety_note"):
         st.markdown(
             f'<div class="gs-amber-banner">💛 {html.escape(res["safety_note"])}</div>',
@@ -655,9 +753,9 @@ if st.session_state.result:
             st.warning("Please speak or type your question first.")
         else:
             try:
-                with st.spinner("Finding the answer in your paper..."):
+                with st.spinner(f"Finding the answer for {context_label}..."):
                     qa = answer_followup_question(
-                        original_text=doc_text,
+                        original_text=st.session_state.doc_text,
                         question=q_text,
                         language_label=language_label,
                         api_key=active_key or None,

@@ -488,6 +488,70 @@ Return ONLY valid JSON:
     }
 
 
+def help_with_anything(
+    user_request: str,
+    language_label: str = "Mewari (मेवाड़ी · Experimental)",
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Give a warm, simple, step-by-step answer to any everyday question from a grandparent."""
+    key = get_api_key(api_key)
+    lang_cfg = LANGUAGES.get(language_label, LANGUAGES["Hindi (हिन्दी)"])
+
+    system_prompt = f"""You are GharSaathi, a kind, patient family helper assisting an Indian grandparent with whatever they need today (phone help, WhatsApp, health reminders, bank/scam doubts, writing a message to family, everyday questions).
+
+Language rule: {lang_cfg["prompt_hint"]}
+
+Important safety rules:
+- Use very short, warm, easy-to-follow steps. No confusing technical words.
+- Never diagnose medical conditions, prescribe medicines, or ask for OTP/PIN/passwords.
+- If the request involves health symptoms, money, legal papers, or a suspicious caller, gently tell them to check with their doctor or family.
+- Provide `hindi_backup` (simple 2-3 sentence Hindi summary in Devanagari).
+- Provide `family_whatsapp_summary` (short English note ready to share with family if they want help).
+- Provide `spoken_summary` (2-4 short, warm, plain-text sentences with no markdown or emojis, ready for slow TTS playback).
+
+Return ONLY valid JSON matching this exact schema (no markdown fences):
+{{
+  "doc_type": "Short 2-3 word label like Phone Help / Daily Question / Family Message / Safety Check",
+  "headline": "Warm, reassuring 1-line answer in target language",
+  "simple_points": ["Short step or tip 1", "Short step or tip 2", "Short step or tip 3"],
+  "safety_note": "Gentle reminder if relevant (or empty string)",
+  "hindi_backup": "Simple 2-3 sentence Hindi version in Devanagari",
+  "spoken_summary": "Warm 2-4 sentences to read aloud via TTS",
+  "family_whatsapp_summary": "Short English note for family on WhatsApp"
+}}"""
+
+    payload = {
+        "model": "sarvam-105b",
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": f"Grandparent says: {user_request.strip()[:2000]}"},
+        ],
+        "reasoning_effort": "none",
+        "temperature": 0.4,
+        "max_tokens": 1800,
+    }
+    response = requests.post(
+        f"{BASE_URL}/v2/chat/completions",
+        headers=_headers(key),
+        json=payload,
+        timeout=90,
+    )
+    _raise_for_api_error(response, "Sarvam 105B Help")
+
+    content = _extract_message_text(response.json())
+    parsed = _extract_json(content)
+    return {
+        "doc_type": str(parsed.get("doc_type") or "Other Help"),
+        "headline": str(parsed.get("headline") or ""),
+        "simple_points": [str(x) for x in (parsed.get("simple_points") or []) if str(x).strip()],
+        "important_dates_or_amounts": [],
+        "safety_note": str(parsed.get("safety_note") or ""),
+        "hindi_backup": str(parsed.get("hindi_backup") or ""),
+        "spoken_summary": str(parsed.get("spoken_summary") or parsed.get("headline") or ""),
+        "family_whatsapp_summary": str(parsed.get("family_whatsapp_summary") or ""),
+    }
+
+
 # ---------------------------------------------------------------------------
 # 4. Saaras v4: Speech-to-Text
 # ---------------------------------------------------------------------------
