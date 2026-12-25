@@ -32,7 +32,7 @@ LANGUAGES: dict[str, dict[str, Any]] = {
             "Udaipur, Chittorgarh, Bhilwara, Rajsamand) using Devanagari script. "
             "Address the elder warmly (e.g., 'बासा' / 'थे'). Use natural Mewari grammar "
             "and words (like 'थांने', 'अठे', 'इण', 'कदी', 'घणो', 'हुवै', 'राखजो', 'लेणो', "
-            "'बिलास' avoided — keep numbers, dates, medicine names, and rupee amounts crystal "
+            "'बिलास' avoided; keep numbers, dates, medicine names, and rupee amounts crystal "
             "clear!). Keep sentences very short and easy to understand."
         ),
     },
@@ -244,7 +244,7 @@ def parse_document(
 
 
 # ---------------------------------------------------------------------------
-# 2. Sarvam Prism (Decisions API) — Scam & Urgency Shield
+# 2. Sarvam Prism (Decisions API): Scam & Urgency Shield
 # ---------------------------------------------------------------------------
 def assess_safety_and_urgency(
     document_text: str,
@@ -359,7 +359,7 @@ def translate_text(
 
 
 # ---------------------------------------------------------------------------
-# 3. Sarvam 105B — Simplify + Mewari Adaptation + Family Summary + Q&A
+# 3. Sarvam 105B: Simplify + Mewari Adaptation + Family Summary + Q&A
 # ---------------------------------------------------------------------------
 def explain_document_for_grandparents(
     original_text: str,
@@ -489,7 +489,7 @@ Return ONLY valid JSON:
 
 
 # ---------------------------------------------------------------------------
-# 4. Saaras v4 — Speech-to-Text
+# 4. Saaras v4: Speech-to-Text
 # ---------------------------------------------------------------------------
 def transcribe_audio(
     audio_bytes: bytes,
@@ -518,7 +518,7 @@ def transcribe_audio(
 
 
 # ---------------------------------------------------------------------------
-# 5. Bulbul v3 — Slow, Warm Text-to-Speech
+# 5. Bulbul v3: Slow, Warm Text-to-Speech
 # ---------------------------------------------------------------------------
 def synthesize_speech(
     text: str,

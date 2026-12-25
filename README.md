@@ -1,11 +1,11 @@
 # GharSaathi 🏡
 
-> **Snap any confusing English prescription, electricity bill, or bank letter — hear it explained warmly in Mewari or any Indian language, and keep family in the loop.**
+> **Snap any confusing English prescription, electricity bill, or bank letter. Hear it explained warmly in Mewari or any Indian language, and keep family in the loop.**
 
-Built for **Track 6 — Call Family More** at the **Sarvam Year-End Hackathon 2026**.
+Built for **Track 6: Call Family More** at the **Sarvam Year-End Hackathon 2026**.
 
 ## Why I Built This
-My grandparents speak **Mewari**, while almost every medical prescription, electricity bill, lab report, and pension SMS arrives in tiny English print. **GharSaathi** turns those papers into calm, large-print, spoken explanations—and creates a one-tap **WhatsApp summary** so kids and grandkids stay in the loop.
+My grandparents speak **Mewari**, while almost every medical prescription, electricity bill, lab report, and pension SMS arrives in tiny English print. **GharSaathi** turns those papers into calm, large-print, spoken explanations, and creates a one-tap **WhatsApp summary** so kids and grandkids stay in the loop.
 
 ## Note on Mewari Support
 Sarvam's Translate, STT, and TTS APIs currently cover English + India's 22 scheduled languages (`hi-IN`, `gu-IN`, etc.) and do not yet have a native `mewari` language code. **GharSaathi** bridges that honestly:
@@ -15,12 +15,12 @@ Sarvam's Translate, STT, and TTS APIs currently cover English + India's 22 sched
 4. Includes a **Hindi backup** toggle so family can double-check easily
 
 ## All 6 Sarvam AI Products Used
-- **Document AI (`Sarvam Vision`)** — Extracts text from uploaded PDFs or photos (`/doc-ai/v1/job/parse`)
-- **Sarvam Prism (`sarvam-prism`)** — Scam/phishing risk, urgency level & family-alert probability shield (`/v2/systemone`)
-- **Mayura (`mayura:v1`)** — Translates into Hindi or 10 other Indian languages (`/translate`)
-- **Sarvam 105B (`sarvam-105b`)** — Simplifies jargon, adapts to Mewari, answers follow-up questions, drafts WhatsApp family summary (`/v2/chat/completions`)
-- **Bulbul (`bulbul:v3`)** — Slow, warm text-to-speech playback for elders (`/text-to-speech`)
-- **Saaras (`saaras:v4`)** — Voice question transcription in code-mixed / Indian languages (`/speech-to-text`)
+- **Document AI (`Sarvam Vision`)**: Extracts text from uploaded PDFs or photos (`/doc-ai/v1/job/parse`)
+- **Sarvam Prism (`sarvam-prism`)**: Scam/phishing risk, urgency level & family-alert probability shield (`/v2/systemone`)
+- **Mayura (`mayura:v1`)**: Translates into Hindi or 10 other Indian languages (`/translate`)
+- **Sarvam 105B (`sarvam-105b`)**: Simplifies jargon, adapts to Mewari, answers follow-up questions, drafts WhatsApp family summary (`/v2/chat/completions`)
+- **Bulbul (`bulbul:v3`)**: Slow, warm text-to-speech playback for elders (`/text-to-speech`)
+- **Saaras (`saaras:v4`)**: Voice question transcription in code-mixed / Indian languages (`/speech-to-text`)
 
 ## Quick Setup
 ```bash
