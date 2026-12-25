@@ -222,7 +222,13 @@ sizes = TEXT_SIZES[text_size_label]
 # Warm, high-contrast CSS tuned for older eyes (explicit dark ink on cream cards in all themes)
 st.markdown(
     f"""
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Noto+Sans+Devanagari:wght@400;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
     <style>
+    html, body, .stApp, [class*="css"] {{
+        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
+    }}
     .block-container {{
         max-width: 780px;
         padding-top: 1.5rem;
@@ -230,29 +236,32 @@ st.markdown(
     }}
     .gs-hero {{
         background: linear-gradient(135deg, #5c2414 0%, #8c3b16 60%, #b45309 100%);
-        padding: 1.6rem 1.8rem;
-        border-radius: 20px;
+        padding: 1.7rem 1.9rem;
+        border-radius: 22px;
         color: #fffaf0;
-        margin-bottom: 1.3rem;
-        box-shadow: 0 6px 20px rgba(92, 36, 20, 0.18);
+        margin-bottom: 1.35rem;
+        box-shadow: 0 8px 24px rgba(92, 36, 20, 0.20);
     }}
     .gs-hero h1 {{
+        font-family: 'Fraunces', 'Noto Sans Devanagari', serif !important;
         margin: 0;
-        font-size: 2.35rem;
+        font-size: 2.55rem;
         font-weight: 800;
         color: #fffaf0;
         letter-spacing: -0.02em;
     }}
     .gs-hero p {{
+        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
         margin: 0.5rem 0 0 0;
         font-size: {sizes["body"]};
-        line-height: 1.5;
+        line-height: 1.55;
         color: #fff7ed;
     }}
     .gs-step {{
+        font-family: 'Fraunces', 'Noto Sans Devanagari', serif !important;
         font-size: {sizes["section"]};
         font-weight: 800;
-        margin: 1.2rem 0 0.35rem 0;
+        margin: 1.25rem 0 0.35rem 0;
         line-height: 1.3;
     }}
     .gs-hint {{
@@ -264,14 +273,14 @@ st.markdown(
         background: #fff8eb;
         color: #231914;
         border: 2.5px solid #d97706;
-        border-radius: 18px;
-        padding: 1.35rem 1.5rem;
+        border-radius: 20px;
+        padding: 1.4rem 1.55rem;
         margin: 0.8rem 0 1rem 0;
-        box-shadow: 0 4px 14px rgba(120, 53, 15, 0.08);
+        box-shadow: 0 6px 18px rgba(120, 53, 15, 0.09);
     }}
     .gs-badge {{
         display: inline-block;
-        padding: 0.25rem 0.8rem;
+        padding: 0.25rem 0.85rem;
         border-radius: 999px;
         background: #fde68a;
         color: #78350f;
@@ -280,16 +289,18 @@ st.markdown(
         margin-bottom: 0.65rem;
     }}
     .gs-headline {{
+        font-family: 'Fraunces', 'Noto Sans Devanagari', serif !important;
         font-size: {sizes["headline"]};
         font-weight: 800;
         color: #1c130e;
-        line-height: 1.35;
-        margin-bottom: 0.75rem;
+        line-height: 1.38;
+        margin-bottom: 0.8rem;
     }}
     .gs-point {{
+        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
         font-size: {sizes["body"]};
         color: #29201a;
-        line-height: 1.65;
+        line-height: 1.7;
         margin: 0.55rem 0;
         padding-left: 0.2rem;
     }}
@@ -301,7 +312,7 @@ st.markdown(
         padding: 1rem 1.25rem;
         margin: 0.8rem 0;
         font-size: {sizes["body"]};
-        line-height: 1.6;
+        line-height: 1.65;
     }}
     .gs-safe-banner {{
         background: #ecfdf5;
@@ -321,7 +332,7 @@ st.markdown(
         padding: 1.15rem 1.3rem;
         font-size: {sizes["body"]};
         font-weight: 800;
-        line-height: 1.5;
+        line-height: 1.55;
         margin: 0.8rem 0;
     }}
     .gs-amber-banner {{
@@ -341,18 +352,19 @@ st.markdown(
         border-radius: 14px;
         padding: 1.1rem 1.3rem;
         font-size: {sizes["body"]};
-        line-height: 1.65;
+        line-height: 1.7;
         margin: 0.65rem 0;
     }}
     .gs-family-card {{
         background: #fdf2f8;
         color: #500724;
         border: 2.5px solid #db2777;
-        border-radius: 18px;
-        padding: 1.25rem 1.4rem;
+        border-radius: 20px;
+        padding: 1.3rem 1.45rem;
         margin: 0.9rem 0 0.8rem 0;
     }}
     .gs-family-card h3 {{
+        font-family: 'Fraunces', 'Noto Sans Devanagari', serif !important;
         margin: 0 0 0.35rem 0;
         color: #831843;
         font-size: {sizes["section"]};
@@ -361,7 +373,7 @@ st.markdown(
     .gs-family-card p {{
         margin: 0;
         font-size: {sizes["body"]};
-        line-height: 1.5;
+        line-height: 1.55;
         color: #500724;
     }}
     .gs-listen-label {{
@@ -375,12 +387,14 @@ st.markdown(
         margin-bottom: 0.45rem;
     }}
     .stButton > button, .stLinkButton > a {{
+        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
         min-height: 54px !important;
         border-radius: 14px !important;
-        font-size: 1.05rem !important;
+        font-size: 1.06rem !important;
         font-weight: 700 !important;
     }}
     textarea, input {{
+        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
         font-size: 1.08rem !important;
     }}
     </style>
