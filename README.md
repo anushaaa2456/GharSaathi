@@ -43,7 +43,7 @@ streamlit run app.py
 ```
 
 ## Roadmap
-- [x] **Day 1:** Full 5-product pipeline + Mewari mode + sample prescription/bill/bank SMS + WhatsApp share
+- [x] **Day 1:** Full 6-product pipeline + Mewari mode + Scam Shield + grandparent-friendly UI + one-tap Call/WhatsApp Family helper
 - [ ] **Day 2:** Test with real photos & tune Mewari prompts with my grandparents' feedback
 - [ ] **Day 3:** Voice-to-family-note reply & accessibility polish
 - [ ] **Day 4:** Deploy live link + record 60–90s demo video

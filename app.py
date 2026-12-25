@@ -6,7 +6,10 @@ Track 6: Call Family More | Sarvam Year-End Hackathon 2026
 from __future__ import annotations
 
 import html
+import json
 import os
+import re
+from pathlib import Path
 from typing import Any
 from urllib.parse import quote
 
@@ -66,6 +69,46 @@ TEXT_SIZES: dict[str, dict[str, str]] = {
     "Extra Large": {"body": "24px", "headline": "32px", "section": "28px"},
 }
 
+CONTACTS_FILE = Path(__file__).parent / "family_contacts.json"
+
+
+def load_contacts() -> list[dict[str, str]]:
+    """Load saved family contacts from local disk (gitignored for privacy)."""
+    if not CONTACTS_FILE.exists():
+        return []
+    try:
+        data = json.loads(CONTACTS_FILE.read_text(encoding="utf-8"))
+        if isinstance(data, list):
+            return [
+                {"name": str(c.get("name", "")).strip(), "phone": str(c.get("phone", "")).strip()}
+                for c in data
+                if str(c.get("name", "")).strip() and str(c.get("phone", "")).strip()
+            ][:4]
+    except (OSError, ValueError):
+        pass
+    return []
+
+
+def save_contacts(contacts: list[dict[str, str]]) -> None:
+    """Persist family contacts locally on this device."""
+    CONTACTS_FILE.write_text(json.dumps(contacts, ensure_ascii=False, indent=2), encoding="utf-8")
+
+
+def normalize_phone_digits(phone: str) -> str:
+    """Extract digits for WhatsApp wa.me links (assumes +91 for 10-digit Indian numbers)."""
+    digits = re.sub(r"\D", "", phone)
+    if len(digits) == 10:
+        return "91" + digits
+    return digits
+
+
+def format_tel_href(phone: str) -> str:
+    """Build a safe tel: link."""
+    cleaned = re.sub(r"[^\d+]", "", phone)
+    if not cleaned.startswith("+") and len(cleaned) == 10:
+        cleaned = "+91" + cleaned
+    return f"tel:{cleaned}"
+
 st.set_page_config(
     page_title="GharSaathi: Your Paper & Voice Helper",
     page_icon="🏡",
@@ -83,6 +126,7 @@ def init_state() -> None:
     st.session_state.setdefault("qa_history", [])
     st.session_state.setdefault("last_q_audio_sig", None)
     st.session_state.setdefault("q_draft", "")
+    st.session_state.setdefault("family_contacts", load_contacts())
 
 
 def reset_all() -> None:
@@ -138,6 +182,34 @@ with st.sidebar:
             "adapts wording to Mewari (Devanagari) with Sarvam 105B, and reads "
             "aloud slowly with Bulbul hi-IN."
         )
+
+    st.divider()
+    st.markdown("**👨‍👩‍👧 Trusted Family Contacts**")
+    st.caption("Saved only on this device (never uploaded to GitHub).")
+    contacts: list[dict[str, str]] = st.session_state.family_contacts
+    if contacts:
+        for i, contact in enumerate(list(contacts)):
+            c_name, c_del = st.columns([3, 1])
+            with c_name:
+                st.write(f"**{contact['name']}** ({contact['phone']})")
+            with c_del:
+                if st.button("✖", key=f"del_contact_{i}", help=f"Remove {contact['name']}"):
+                    contacts.pop(i)
+                    save_contacts(contacts)
+                    st.rerun()
+
+    if len(contacts) < 4:
+        with st.form("add_contact_form", clear_on_submit=True):
+            new_name = st.text_input("Name", placeholder="e.g., Anusha (Granddaughter)")
+            new_phone = st.text_input("Phone", placeholder="e.g., 9876543210")
+            if st.form_submit_button("Save Contact", use_container_width=True):
+                if new_name.strip() and len(re.sub(r"\D", "", new_phone)) >= 10:
+                    contacts.append({"name": new_name.strip(), "phone": new_phone.strip()})
+                    save_contacts(contacts)
+                    st.success(f"Saved {new_name.strip()}!")
+                    st.rerun()
+                else:
+                    st.warning("Enter a name and a valid phone number.")
 
     st.divider()
     st.caption(
@@ -271,6 +343,26 @@ st.markdown(
         font-size: {sizes["body"]};
         line-height: 1.65;
         margin: 0.65rem 0;
+    }}
+    .gs-family-card {{
+        background: #fdf2f8;
+        color: #500724;
+        border: 2.5px solid #db2777;
+        border-radius: 18px;
+        padding: 1.25rem 1.4rem;
+        margin: 0.9rem 0 0.8rem 0;
+    }}
+    .gs-family-card h3 {{
+        margin: 0 0 0.35rem 0;
+        color: #831843;
+        font-size: {sizes["section"]};
+        font-weight: 800;
+    }}
+    .gs-family-card p {{
+        margin: 0;
+        font-size: {sizes["body"]};
+        line-height: 1.5;
+        color: #500724;
     }}
     .gs-listen-label {{
         background: #eff6ff;
@@ -578,6 +670,47 @@ if st.session_state.result:
         st.audio(turn["audio"], format="audio/wav")
         if lang_cfg["dialect"] == "mewari" and turn.get("hi"):
             st.caption(f"Hindi: {turn['hi']}")
+
+    # Step 4: Still confused? One-tap Call / WhatsApp Family
+    st.divider()
+    help_msg = (
+        f"Namaste! I have a {res['doc_type']}. I listened to the explanation on GharSaathi, "
+        f"but I still have a doubt and would love to talk to you.\n\n"
+        f"Quick summary:\n{wa_text}"
+    )
+    st.markdown(
+        """
+        <div class="gs-family-card">
+            <h3>4. Still not sure? Talk to your family</h3>
+            <p>Never feel stuck or worried alone. Call or message someone you trust with one tap.</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    saved_contacts: list[dict[str, str]] = st.session_state.family_contacts
+    if saved_contacts:
+        for idx, contact in enumerate(saved_contacts):
+            name = contact["name"]
+            phone = contact["phone"]
+            wa_digits = normalize_phone_digits(phone)
+            tel_href = format_tel_href(phone)
+            wa_href = f"https://wa.me/{wa_digits}?text={quote(help_msg)}"
+            call_col, wa_col = st.columns(2)
+            with call_col:
+                st.link_button(f"📞 Call {name}", tel_href, use_container_width=True)
+            with wa_col:
+                st.link_button(f"📲 WhatsApp {name}", wa_href, use_container_width=True)
+    else:
+        st.link_button(
+            "📲 Ask Family to Call Me (WhatsApp)",
+            f"https://wa.me/?text={quote(help_msg)}",
+            use_container_width=True,
+        )
+        st.caption(
+            "Tip: Open the left sidebar (`>`) under **Family Setup** to save trusted "
+            "family names and phone numbers for one-tap calling."
+        )
 
 st.divider()
 st.caption("Made with ❤️ for our grandparents · Powered by Sarvam AI (open the left sidebar `>` for language, text size & API key setup).")
