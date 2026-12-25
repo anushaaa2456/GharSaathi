@@ -1,28 +1,58 @@
 # GharSaathi 🏡
 
-> **Snap any confusing English prescription, electricity bill, or bank letter. Hear it explained warmly in Mewari or any Indian language, and keep family in the loop.**
+[![Live Demo](https://img.shields.io/badge/Live%20Demo-gharsaathi.streamlit.app-b45309?style=for-the-badge)](https://gharsaathi.streamlit.app/)
+[![Hackathon](https://img.shields.io/badge/Sarvam%20Year--End%20Hackathon-Track%206%20%7C%20Call%20Family%20More-5c2414?style=for-the-badge)](https://www.sarvam.ai/year-end-hackathon)
 
-Built for **Track 6: Call Family More** at the **Sarvam Year-End Hackathon 2026**.
+> **Snap any confusing English prescription, electricity bill, or bank message, or ask for help with anything. Hear it explained warmly in Mewari or 11 other languages, catch scams instantly, and reach family with one tap.**
+
+- **Live App:** [https://gharsaathi.streamlit.app/](https://gharsaathi.streamlit.app/)
+- **Track:** Track 6: Call Family More (Sarvam Year-End Hackathon 2026)
 
 ## Why I Built This
-My grandparents speak **Mewari**, while almost every medical prescription, electricity bill, lab report, and pension SMS arrives in tiny English print. **GharSaathi** turns those papers into calm, large-print, spoken explanations, and creates a one-tap **WhatsApp summary** so kids and grandkids stay in the loop.
+My grandparents speak **Mewari**, while almost every medical prescription, electricity bill, lab report, and pension SMS arrives in tiny English print. **GharSaathi** turns confusing papers and everyday doubts into calm, large-print, spoken explanations, flags suspicious scam messages in plain language, and lets elders **call or WhatsApp trusted family members in one tap** whenever they still want a human voice.
 
-## Note on Mewari Support
-Sarvam's Translate, STT, and TTS APIs currently cover English + India's 22 scheduled languages (`hi-IN`, `gu-IN`, etc.) and do not yet have a native `mewari` language code. **GharSaathi** bridges that honestly:
-1. Translates the document to **Hindi (`hi-IN`)** via **Mayura (`mayura:v1`)**
-2. Adapts it into warm, everyday **Mewari (Devanagari script)** via **Sarvam 105B**, while strictly preserving numbers, dates, dosages, and rupee amounts
-3. Reads it aloud slowly (`pace=0.85`) via **Bulbul (`bulbul:v3`)** using `hi-IN`
-4. Includes a **Hindi backup** toggle so family can double-check easily
+## Architecture (6 Sarvam AI Products)
+
+```mermaid
+flowchart TD
+    A["Photo / PDF / SMS / Voice Question"] --> B["Document AI (Sarvam Vision)"]
+    A --> C["Sarvam Prism (Scam & Urgency Shield)"]
+    B --> D["Pre-normalize Indian Abbreviations (Tab., Cap., Rx, Rs., BP)"]
+    D --> E["Mayura Translate (mayura:v1)"]
+    E --> F["Sarvam 105B (Simplify + Mewari Adaptation + Family Summary)"]
+    C --> G["High-Contrast Safety Banner (Safe / Urgent / Scam STOP)"]
+    F --> H["Large-Print Cream Card + Hindi Backup"]
+    F --> I["Bulbul v3 TTS (Slow pace=0.85 Read-Aloud)"]
+    J["Grandparent Voice Follow-Up"] --> K["Saaras v4 STT (codemix)"]
+    K --> F
+    H --> L["One-Tap Call & WhatsApp Family"]
+```
 
 ## All 6 Sarvam AI Products Used
-- **Document AI (`Sarvam Vision`)**: Extracts text from uploaded PDFs or photos (`/doc-ai/v1/job/parse`)
-- **Sarvam Prism (`sarvam-prism`)**: Scam/phishing risk, urgency level & family-alert probability shield (`/v2/systemone`)
-- **Mayura (`mayura:v1`)**: Translates into Hindi or 10 other Indian languages (`/translate`)
-- **Sarvam 105B (`sarvam-105b`)**: Simplifies jargon, adapts to Mewari, answers follow-up questions, drafts WhatsApp family summary (`/v2/chat/completions`)
-- **Bulbul (`bulbul:v3`)**: Slow, warm text-to-speech playback for elders (`/text-to-speech`)
-- **Saaras (`saaras:v4`)**: Voice question transcription in code-mixed / Indian languages (`/speech-to-text`)
+| Product | Role in GharSaathi | Endpoint |
+|---|---|---|
+| **Document AI (`Sarvam Vision`)** | Extracts text from uploaded PDFs or photos of prescriptions, bills & letters | `POST /doc-ai/v1/job/parse` |
+| **Sarvam Prism (`sarvam-prism`)** | Calibrated scam/phishing risk, urgency level & family-alert shield | `POST /v2/systemone` |
+| **Mayura (`mayura:v1`)** | Translates English/mixed text into Hindi or 9 other scheduled Indian languages | `POST /translate` |
+| **Sarvam 105B (`sarvam-105b`)** | Simplifies jargon, adapts Hindi into Mewari, answers Q&A, handles Other Help, drafts WhatsApp summary | `POST /v2/chat/completions` |
+| **Bulbul (`bulbul:v3`)** | Slow (`pace=0.85`), warm text-to-speech playback for older listeners | `POST /text-to-speech` |
+| **Saaras (`saaras:v4`)** | Code-mixed speech-to-text for grandparent voice questions | `POST /speech-to-text` |
 
-## Quick Setup
+## Real-World Engineering Notes
+- **Honest Mewari Support:** Sarvam's Translate, STT, and TTS APIs currently cover English + India's 22 scheduled languages without a native `mewari` code. GharSaathi bridges that transparently by translating to Hindi via **Mayura**, adapting into warm Udaipur/Chittorgarh-style **Mewari (Devanagari)** via **Sarvam 105B** while preserving every number/date/dosage, reading it slowly via **Bulbul `hi-IN`**, and offering a **simple Hindi backup** toggle.
+- **Medical Abbreviation Normalization:** Testing real prescriptions revealed Mayura translated `"Tab."` literally as `"तालिका"` (table). Expanding common abbreviations (`Tab.` to `Tablet`, `Cap.` to `Capsule`, `Rx` to `Prescription`, `Rs.` to `Rupees`, `BP` to `Blood Pressure`, `OD/BD/TDS`) before translation fixes this cleanly.
+- **Sarvam 105B Reasoning Budget:** `sarvam-105b` enables hybrid reasoning by default, which can consume `max_tokens` and return empty `content`. Explicitly passing `"reasoning_effort": "none"` made responses fast, reliable, and credit-efficient.
+- **Observed Sarvam Prism Calibration:** On our built-in smoke tests, the Udaipur clinic prescription scored **`3%` scam risk (`no_rush`)**, while the fake SBI KYC phishing SMS scored **`98%` scam risk (`urgent_today`)**.
+- **Privacy First:** API keys live only in `.env` or Streamlit Cloud `Secrets`. Saved family phone numbers stay strictly local in gitignored `family_contacts.json`.
+
+## Key Features for Grandparents
+- **12 languages:** Mewari (experimental), Hindi, Gujarati, Marathi, Tamil, Telugu, Kannada, Bengali, Malayalam, Punjabi, Odia, and Simple English
+- **Accessible design:** Warm `Fraunces` + `Nunito` + `Noto Sans Devanagari` typography, high-contrast cream cards, `54px+` buttons, and a **Normal / Large / Extra Large** text size switch
+- **Audio first:** Big "Tap Play to hear it slowly" banner right above the voice player
+- **Other Help mode:** Open-ended voice/text helper for everyday questions (phone help, WhatsApp, suspicious calls, drafting family messages)
+- **Still confused? Talk to your family:** One-tap `Call` (`tel:`) and `WhatsApp` buttons prefilled with the paper summary
+
+## Quick Setup (Local)
 ```bash
 # 1. Create and activate a virtual environment
 python -m venv .venv
@@ -35,10 +65,13 @@ pip install -r requirements.txt
 copy .env.example .env   # macOS/Linux: cp .env.example .env
 # Edit .env with your key from https://indus.sarvam.ai/key-management
 
-# 4. (Optional) Test the APIs from CLI
+# 4. Run offline unit tests (no API credits used)
+python -m unittest discover -s tests -v
+
+# 5. (Optional) Run live API smoke test
 python test_sarvam.py
 
-# 5. Launch GharSaathi
+# 6. Launch GharSaathi
 streamlit run app.py
 ```
 
@@ -51,9 +84,15 @@ streamlit run app.py
    ```
 4. Click **Deploy**.
 
+## Project Structure
+- `app.py`: Grandparent-friendly Streamlit UI, font pairing, Scam Shield banners, Other Help mode, and Call/WhatsApp Family helper
+- `sarvam_client.py`: Clean REST wrapper for all 6 Sarvam AI products with retry/backoff, abbreviation expansion, and JSON/null-content guards
+- `test_sarvam.py`: Live CLI smoke test for Prism, Mayura, Sarvam 105B, and Bulbul
+- `tests/test_unit.py`: Fast offline unit tests for helpers and error guards
+
 ## Roadmap
-- [x] **Day 1:** Full 6-product pipeline + Mewari mode + Scam Shield + grandparent-friendly UI + one-tap Call/WhatsApp Family helper
-- [ ] **Day 2:** Test with real photos & tune Mewari prompts with my grandparents' feedback
-- [ ] **Day 3:** Voice-to-family-note reply & accessibility polish
-- [ ] **Day 4:** Deploy live link + record 60–90s demo video
-- [ ] **Day 5:** Final submission & Sarvam product feedback on dialect support
+- [x] **Day 1:** Full 6-product pipeline + Mewari mode + Scam Shield + Other Help + Call/WhatsApp Family + live deploy at [gharsaathi.streamlit.app](https://gharsaathi.streamlit.app/) + offline unit tests
+- [ ] **Day 2:** Test real prescription/bill photos & tune Mewari phrasing with grandparents' feedback
+- [ ] **Day 3:** Record 60-90s demo video & add app screenshots to README
+- [ ] **Day 4:** Share build updates on X/LinkedIn (`#SarvamYearEndHackathon`)
+- [ ] **Day 5:** Final submission & polish

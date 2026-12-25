@@ -91,8 +91,11 @@ def load_contacts() -> list[dict[str, str]]:
 
 
 def save_contacts(contacts: list[dict[str, str]]) -> None:
-    """Persist family contacts locally on this device."""
-    CONTACTS_FILE.write_text(json.dumps(contacts, ensure_ascii=False, indent=2), encoding="utf-8")
+    """Persist family contacts locally on this device (graceful on read-only hosts)."""
+    try:
+        CONTACTS_FILE.write_text(json.dumps(contacts, ensure_ascii=False, indent=2), encoding="utf-8")
+    except OSError:
+        pass
 
 
 def normalize_phone_digits(phone: str) -> str:
@@ -223,7 +226,7 @@ with st.sidebar:
         with st.form("add_contact_form", clear_on_submit=True):
             new_name = st.text_input("Name", placeholder="e.g., Anusha (Granddaughter)")
             new_phone = st.text_input("Phone", placeholder="e.g., 9876543210")
-            if st.form_submit_button("Save Contact", use_container_width=True):
+            if st.form_submit_button("Save Contact", width="stretch"):
                 if new_name.strip() and len(re.sub(r"\D", "", new_phone)) >= 10:
                     contacts.append({"name": new_name.strip(), "phone": new_phone.strip()})
                     save_contacts(contacts)
@@ -432,7 +435,7 @@ lang_col, reset_col = st.columns([2.2, 1])
 with lang_col:
     st.markdown(f"**Speaking language:** {html.escape(language_label)}")
 with reset_col:
-    if st.button("🔄 Start Over", use_container_width=True):
+    if st.button("🔄 Start Over", width="stretch"):
         reset_all()
         st.rerun()
 
@@ -448,7 +451,7 @@ row1 = st.columns(2)
 row2 = st.columns(2)
 for col, (label, text) in zip(row1 + row2, sample_items):
     with col:
-        if st.button(label, key=f"sample_{label}", use_container_width=True):
+        if st.button(label, key=f"sample_{label}", width="stretch"):
             st.session_state.mode = "paper"
             st.session_state.doc_text = text
             st.session_state.result = None
@@ -462,7 +465,7 @@ if st.button(
     "💬 Other Help (Ask About Anything!)",
     key="btn_other_help",
     type="primary" if st.session_state.mode == "other" else "secondary",
-    use_container_width=True,
+    width="stretch",
 ):
     st.session_state.mode = "other"
     st.session_state.result = None
@@ -511,7 +514,7 @@ if st.session_state.mode == "other":
     )
     st.session_state.other_help_text = other_text
 
-    if st.button("🔊 Help Me & Read Aloud", type="primary", use_container_width=True):
+    if st.button("🔊 Help Me & Read Aloud", type="primary", width="stretch"):
         if not other_text.strip():
             st.warning("First speak or type what you need help with.")
         else:
@@ -553,7 +556,7 @@ else:
     )
 
     if uploaded is not None:
-        if st.button("📖 Read Words From This Photo / PDF", use_container_width=True):
+        if st.button("📖 Read Words From This Photo / PDF", width="stretch"):
             with st.spinner("Reading your paper carefully..."):
                 try:
                     extracted = parse_document(
@@ -588,7 +591,7 @@ else:
     explain_clicked = st.button(
         "🔊 Explain Clearly & Read Aloud",
         type="primary",
-        use_container_width=True,
+        width="stretch",
     )
 
     if explain_clicked:
@@ -714,7 +717,7 @@ if st.session_state.result:
     # One-tap WhatsApp family share button right out in the open!
     wa_text = res.get("family_whatsapp_summary") or res.get("headline", "")
     wa_url = f"https://wa.me/?text={quote(wa_text)}"
-    st.link_button("📲 Send This Summary to Family on WhatsApp", wa_url, use_container_width=True)
+    st.link_button("📲 Send This Summary to Family on WhatsApp", wa_url, width="stretch")
 
     with st.expander("See Hindi text / family copy"):
         if lang_cfg["dialect"] == "mewari" and res.get("hindi_backup"):
@@ -762,7 +765,7 @@ if st.session_state.result:
     )
     st.session_state.q_draft = q_text
 
-    if st.button("💬 Answer & Read Aloud", use_container_width=True):
+    if st.button("💬 Answer & Read Aloud", width="stretch"):
         if not q_text.strip():
             st.warning("Please speak or type your question first.")
         else:
@@ -824,14 +827,14 @@ if st.session_state.result:
             wa_href = f"https://wa.me/{wa_digits}?text={quote(help_msg)}"
             call_col, wa_col = st.columns(2)
             with call_col:
-                st.link_button(f"📞 Call {name}", tel_href, use_container_width=True)
+                st.link_button(f"📞 Call {name}", tel_href, width="stretch")
             with wa_col:
-                st.link_button(f"📲 WhatsApp {name}", wa_href, use_container_width=True)
+                st.link_button(f"📲 WhatsApp {name}", wa_href, width="stretch")
     else:
         st.link_button(
             "📲 Ask Family to Call Me (WhatsApp)",
             f"https://wa.me/?text={quote(help_msg)}",
-            use_container_width=True,
+            width="stretch",
         )
         st.caption(
             "Tip: Open the left sidebar (`>`) under **Family Setup** to save trusted "

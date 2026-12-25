@@ -121,6 +121,72 @@ def _headers(api_key: str, json_content: bool = True) -> dict[str, str]:
     return headers
 
 
+def _post_with_retry(
+    url: str,
+    *,
+    retries: int = 2,
+    backoff: float = 1.0,
+    **kwargs: Any,
+) -> requests.Response:
+    """POST with lightweight retry on transient 429/5xx responses."""
+    last_response: requests.Response | None = None
+    for attempt in range(retries + 1):
+        response = requests.post(url, **kwargs)
+        if response.status_code not in {429, 502, 503, 504} or attempt == retries:
+            return response
+        last_response = response
+        time.sleep(backoff * (attempt + 1))
+    assert last_response is not None
+    return last_response
+
+
+_ABBREVIATION_PATTERNS: list[tuple[str, str]] = [
+    (r"\bTab\.\s*", "Tablet "),
+    (r"\bCap\.\s*", "Capsule "),
+    (r"\bSyr\.\s*", "Syrup "),
+    (r"\bInj\.\s*", "Injection "),
+    (r"\bRx\s*:?", "Prescription:"),
+    (r"\bDr\.\s*", "Doctor "),
+    (r"\bRs\.\s*", "Rupees "),
+    (r"\bA/c\b", "Account"),
+    (r"\bBP\b", "Blood Pressure"),
+    (r"\bOD\b", "once daily"),
+    (r"\bBD\b", "twice daily"),
+    (r"\bTDS\b", "three times daily"),
+]
+
+
+def expand_common_abbreviations(text: str) -> str:
+    """Expand common Indian prescription/bill abbreviations before machine translation."""
+    expanded = text
+    for pattern, replacement in _ABBREVIATION_PATTERNS:
+        expanded = re.sub(pattern, replacement, expanded)
+    return expanded
+
+
+def chunk_text(text: str, max_chars: int = 950, max_total: int = 2800) -> list[str]:
+    """Split text cleanly at newline or word boundaries under API length limits."""
+    cleaned = text.strip()[:max_total]
+    if not cleaned:
+        return []
+    pieces: list[str] = []
+    remaining = cleaned
+    while remaining:
+        if len(remaining) <= max_chars:
+            pieces.append(remaining)
+            break
+        split_at = remaining.rfind("\n", 0, max_chars)
+        if split_at == -1:
+            split_at = remaining.rfind(" ", 0, max_chars)
+        if split_at == -1:
+            split_at = max_chars
+        part = remaining[:split_at].strip()
+        if part:
+            pieces.append(part)
+        remaining = remaining[split_at:].strip()
+    return pieces
+
+
 def _raise_for_api_error(response: requests.Response, service: str) -> None:
     if response.ok:
         return
@@ -282,7 +348,7 @@ def assess_safety_and_urgency(
             },
         },
     }
-    response = requests.post(
+    response = _post_with_retry(
         f"{BASE_URL}/v2/systemone",
         headers=_headers(key),
         json=payload,
@@ -313,28 +379,15 @@ def translate_text(
     source_language_code: str = "auto",
     api_key: str | None = None,
 ) -> str:
-    """Translate text (up to 950 chars per chunk) using Sarvam Mayura v1."""
+    """Expand abbreviations and translate text using Sarvam Mayura v1."""
     key = get_api_key(api_key)
-    cleaned = text.strip()
+    cleaned = expand_common_abbreviations(text.strip())
     if not cleaned:
         return ""
     if target_language_code == "en-IN":
         return cleaned
 
-    # Chunk neatly to stay safely below Mayura's 1,000-character limit
-    pieces: list[str] = []
-    remaining = cleaned[:2800]
-    while remaining:
-        if len(remaining) <= 950:
-            pieces.append(remaining)
-            break
-        split_at = remaining.rfind("\n", 0, 950)
-        if split_at == -1:
-            split_at = remaining.rfind(" ", 0, 950)
-        if split_at == -1:
-            split_at = 950
-        pieces.append(remaining[:split_at].strip())
-        remaining = remaining[split_at:].strip()
+    pieces = chunk_text(cleaned, max_chars=950, max_total=2800)
 
     translated_parts: list[str] = []
     for chunk in pieces:
@@ -344,7 +397,7 @@ def translate_text(
             "target_language_code": target_language_code,
             "model": "mayura:v1",
         }
-        response = requests.post(
+        response = _post_with_retry(
             f"{BASE_URL}/translate",
             headers=_headers(key),
             json=payload,
@@ -359,7 +412,7 @@ def translate_text(
 
 
 # ---------------------------------------------------------------------------
-# 3. Sarvam 105B: Simplify + Mewari Adaptation + Family Summary + Q&A
+# 4. Sarvam 105B: Simplify + Mewari Adaptation + Family Summary + Q&A
 # ---------------------------------------------------------------------------
 def explain_document_for_grandparents(
     original_text: str,
@@ -410,7 +463,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
         "temperature": 0.4,
         "max_tokens": 2500,
     }
-    response = requests.post(
+    response = _post_with_retry(
         f"{BASE_URL}/v2/chat/completions",
         headers=_headers(key),
         json=payload,
@@ -472,7 +525,7 @@ Return ONLY valid JSON:
         "temperature": 0.3,
         "max_tokens": 1200,
     }
-    response = requests.post(
+    response = _post_with_retry(
         f"{BASE_URL}/v2/chat/completions",
         headers=_headers(key),
         json=payload,
@@ -530,7 +583,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
         "temperature": 0.4,
         "max_tokens": 1800,
     }
-    response = requests.post(
+    response = _post_with_retry(
         f"{BASE_URL}/v2/chat/completions",
         headers=_headers(key),
         json=payload,
@@ -553,7 +606,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
 
 
 # ---------------------------------------------------------------------------
-# 4. Saaras v4: Speech-to-Text
+# 5. Saaras v4: Speech-to-Text
 # ---------------------------------------------------------------------------
 def transcribe_audio(
     audio_bytes: bytes,
@@ -582,7 +635,7 @@ def transcribe_audio(
 
 
 # ---------------------------------------------------------------------------
-# 5. Bulbul v3: Slow, Warm Text-to-Speech
+# 6. Bulbul v3: Slow, Warm Text-to-Speech
 # ---------------------------------------------------------------------------
 def synthesize_speech(
     text: str,
@@ -604,7 +657,7 @@ def synthesize_speech(
         "speaker": speaker,
         "pace": pace,
     }
-    response = requests.post(
+    response = _post_with_retry(
         f"{BASE_URL}/text-to-speech",
         headers=_headers(key),
         json=payload,
