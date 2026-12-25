@@ -147,22 +147,36 @@ def reset_all() -> None:
     st.session_state.q_draft = ""
 
 
+def get_configured_api_key() -> str:
+    """Read SARVAM_API_KEY from environment (.env) or Streamlit Cloud secrets."""
+    key = os.getenv("SARVAM_API_KEY", "").strip()
+    if key and key != "your_sarvam_api_key_here":
+        return key
+    try:
+        secret_key = str(st.secrets.get("SARVAM_API_KEY", "")).strip()
+        if secret_key and secret_key != "your_sarvam_api_key_here":
+            return secret_key
+    except Exception:
+        pass
+    return ""
+
+
 init_state()
 
 # Sidebar holds family / technical setup so the main screen stays calm and simple
 with st.sidebar:
     st.subheader("⚙️ Family Setup")
-    env_key = os.getenv("SARVAM_API_KEY", "").strip()
-    has_env_key = bool(env_key and env_key != "your_sarvam_api_key_here")
+    env_key = get_configured_api_key()
+    has_env_key = bool(env_key)
     api_key_input = st.text_input(
         "Sarvam API Key",
         value="",
         type="password",
-        placeholder="Using .env key" if has_env_key else "Paste sk_... key here",
+        placeholder="Using server key" if has_env_key else "Paste sk_... key here",
         help="Get your key from https://indus.sarvam.ai/key-management",
     )
     active_key = api_key_input.strip() or (env_key if has_env_key else "")
-    st.caption("✅ Ready to use" if active_key else "⚠️ Ask family to add the API key above or in .env")
+    st.caption("✅ Ready to use" if active_key else "⚠️ Ask family to add the API key above or in Secrets/.env")
 
     st.divider()
     language_label = st.selectbox("Language", list(LANGUAGES.keys()), index=0)

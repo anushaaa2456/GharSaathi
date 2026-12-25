@@ -42,6 +42,15 @@ python test_sarvam.py
 streamlit run app.py
 ```
 
+## Deploy Free on Streamlit Community Cloud
+1. Sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub.
+2. Click **Create app**, pick repository **`anushaaa2456/GharSaathi`**, branch **`main`**, main file **`app.py`**.
+3. Open **Advanced settings > Secrets** and paste:
+   ```toml
+   SARVAM_API_KEY = "your_sarvam_api_key_here"
+   ```
+4. Click **Deploy**.
+
 ## Roadmap
 - [x] **Day 1:** Full 6-product pipeline + Mewari mode + Scam Shield + grandparent-friendly UI + one-tap Call/WhatsApp Family helper
 - [ ] **Day 2:** Test with real photos & tune Mewari prompts with my grandparents' feedback
