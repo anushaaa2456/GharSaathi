@@ -163,11 +163,15 @@ def _extract_message_text(data: dict[str, Any]) -> str:
         return content
 
     finish_reason = choice.get("finish_reason")
+    usage = data.get("usage") or {}
     if finish_reason == "length":
         raise SarvamError(
-            "Sarvam 105B ran out of tokens before replying (finish_reason=length)."
+            "Sarvam 105B ran out of tokens before replying "
+            f"(finish_reason=length, usage={usage})."
         )
-    raise SarvamError(f"Sarvam 105B returned empty content (finish_reason={finish_reason}).")
+    raise SarvamError(
+        f"Sarvam 105B returned empty content (finish_reason={finish_reason}, usage={usage})."
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -402,9 +406,9 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ],
-        "reasoning_effort": None,
-        "temperature": 0.3,
-        "max_tokens": 2048,
+        "reasoning_effort": "none",
+        "temperature": 0.4,
+        "max_tokens": 2500,
     }
     response = requests.post(
         f"{BASE_URL}/v2/chat/completions",
@@ -464,9 +468,9 @@ Return ONLY valid JSON:
                 "content": f"Document:\n{original_text.strip()[:3000]}\n\nGrandparent's question: {question.strip()}",
             },
         ],
-        "reasoning_effort": None,
-        "temperature": 0.2,
-        "max_tokens": 1024,
+        "reasoning_effort": "none",
+        "temperature": 0.3,
+        "max_tokens": 1200,
     }
     response = requests.post(
         f"{BASE_URL}/v2/chat/completions",
