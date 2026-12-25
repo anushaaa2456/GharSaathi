@@ -18,14 +18,19 @@ from dotenv import load_dotenv
 
 from sarvam_client import (
     LANGUAGES,
+    TOKEN_FACTORY_MODELS,
     TTS_SPEAKERS,
     SarvamError,
     answer_followup_question,
     assess_safety_and_urgency,
+    create_cloned_voice,
+    dictate_message,
     explain_document_for_grandparents,
     help_with_anything,
+    list_cloned_voices,
     parse_document,
     synthesize_speech,
+    synthesize_with_cloned_voice,
     transcribe_audio,
     translate_text,
 )
@@ -124,9 +129,15 @@ st.set_page_config(
 def init_state() -> None:
     st.session_state.setdefault("mode", "paper")
     st.session_state.setdefault("language_label", list(LANGUAGES.keys())[0])
+    st.session_state.setdefault("model_label", list(TOKEN_FACTORY_MODELS.keys())[0])
+    st.session_state.setdefault("family_voice_id", "")
+    st.session_state.setdefault("family_voice_name", "")
+    st.session_state.setdefault("saved_voices", [])
     st.session_state.setdefault("doc_text", "")
     st.session_state.setdefault("other_help_text", "")
     st.session_state.setdefault("last_other_audio_sig", None)
+    st.session_state.setdefault("letter_result", None)
+    st.session_state.setdefault("last_letter_audio_sig", None)
     st.session_state.setdefault("translated_text", "")
     st.session_state.setdefault("result", None)
     st.session_state.setdefault("safety", None)
@@ -142,6 +153,8 @@ def reset_all() -> None:
     st.session_state.doc_text = ""
     st.session_state.other_help_text = ""
     st.session_state.last_other_audio_sig = None
+    st.session_state.letter_result = None
+    st.session_state.last_letter_audio_sig = None
     st.session_state.translated_text = ""
     st.session_state.result = None
     st.session_state.safety = None
@@ -192,7 +205,14 @@ with st.sidebar:
         index=1,
         horizontal=True,
     )
-    speaker = st.selectbox("Voice", TTS_SPEAKERS, index=0)
+    model_label = st.selectbox(
+        "AI brain (Token Factory)",
+        list(TOKEN_FACTORY_MODELS.keys()),
+        index=list(TOKEN_FACTORY_MODELS.keys()).index(st.session_state.model_label),
+        help="Switch between Sarvam 105B and open-weight Token Factory models (Gemma 4, Qwen 3.8).",
+    )
+    st.session_state.model_label = model_label
+    speaker = st.selectbox("Default voice (Bulbul)", TTS_SPEAKERS, index=0)
     pace = st.slider(
         "Speaking speed (left = slower)",
         min_value=0.70,
@@ -200,6 +220,63 @@ with st.sidebar:
         value=0.85,
         step=0.05,
     )
+
+    st.divider()
+    st.markdown("**🎙️ Family Voice (Content Studio)**")
+    st.caption("Clone a child or grandchild's voice once so elders hear familiar comfort.")
+    voice_name_in = st.text_input("Family member name", placeholder="e.g., Anusha")
+    voice_clip = st.audio_input("Record 10 to 15 sec sample", key="clone_voice_mic")
+    if st.button("✨ Save Family Voice", width="stretch"):
+        if not active_key:
+            st.warning("Add your Sarvam API key first.")
+        elif not voice_name_in.strip():
+            st.warning("Enter a family member name.")
+        elif voice_clip is None:
+            st.warning("Record a short 10 to 15 second clip first.")
+        else:
+            with st.spinner("Creating family voice..."):
+                try:
+                    created = create_cloned_voice(
+                        audio_bytes=voice_clip.getvalue(),
+                        name=voice_name_in.strip(),
+                        language_code=lang_cfg["code"],
+                        filename=voice_clip.name or "family_voice.wav",
+                        mime_type=voice_clip.type or "audio/wav",
+                        api_key=active_key,
+                    )
+                    st.session_state.family_voice_id = created["voice_id"]
+                    st.session_state.family_voice_name = created["name"]
+                    st.session_state.saved_voices.append(created)
+                    st.success(f"Saved voice: {created['name']}!")
+                except SarvamError as exc:
+                    st.error(str(exc))
+
+    if st.button("🔄 Load Saved Voices", width="stretch"):
+        if not active_key:
+            st.warning("Add your Sarvam API key first.")
+        else:
+            try:
+                st.session_state.saved_voices = list_cloned_voices(api_key=active_key)
+                if not st.session_state.saved_voices:
+                    st.info("No saved family voices yet.")
+            except SarvamError as exc:
+                st.error(str(exc))
+
+    if st.session_state.saved_voices:
+        voice_options = {"Default Bulbul voice": ""}
+        for v in st.session_state.saved_voices:
+            voice_options[f"{v['name']} (Family)"] = v["voice_id"]
+        chosen_voice_label = st.selectbox("Active playback voice", list(voice_options.keys()))
+        st.session_state.family_voice_id = voice_options[chosen_voice_label]
+        st.session_state.family_voice_name = (
+            chosen_voice_label if st.session_state.family_voice_id else ""
+        )
+    elif st.session_state.family_voice_id:
+        st.caption(f"Active: **{st.session_state.family_voice_name}**")
+        if st.button("Use default Bulbul voice", width="stretch"):
+            st.session_state.family_voice_id = ""
+            st.session_state.family_voice_name = ""
+            st.rerun()
 
     if lang_cfg["dialect"] == "mewari":
         st.info(
@@ -238,8 +315,8 @@ with st.sidebar:
 
     st.divider()
     st.caption(
-        "Powered by Sarvam AI: Document AI, Sarvam Prism, Mayura Translate, "
-        "Sarvam 105B, Bulbul v3, and Saaras v4."
+        "Powered by Sarvam AI (9 of 11): Document AI, Sarvam Prism, Mayura Translate, "
+        "Sarvam 105B, Token Factory, Saaras v4, Dictate v1, Bulbul v3, and Content Studio."
     )
 
 sizes = TEXT_SIZES[text_size_label]
@@ -426,6 +503,14 @@ st.markdown(
     .st-key-btn_other_help button:hover {{
         background: #fde68a !important;
     }}
+    .st-key-btn_voice_letter button {{
+        background: #fce7f3 !important;
+        color: #831843 !important;
+        border: 2px solid #db2777 !important;
+    }}
+    .st-key-btn_voice_letter button:hover {{
+        background: #fbcfe8 !important;
+    }}
     textarea, input {{
         font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
         font-size: 1.08rem !important;
@@ -476,9 +561,20 @@ def synthesize_audio_safe(
     pace: float,
     api_key: str | None,
 ) -> bytes | None:
-    """Generate TTS audio, returning None gracefully if voice synthesis hiccups."""
+    """Use saved Content Studio family voice if chosen, falling back gracefully to Bulbul v3."""
     if not text.strip():
         return None
+    cloned_id = st.session_state.get("family_voice_id", "").strip()
+    if cloned_id:
+        try:
+            return synthesize_with_cloned_voice(
+                text=text,
+                voice_id=cloned_id,
+                language_code=language_code,
+                api_key=api_key,
+            )
+        except SarvamError:
+            pass
     try:
         return synthesize_speech(
             text=text,
@@ -513,20 +609,115 @@ for col, (label, text) in zip(row1 + row2, sample_items):
             st.session_state.q_draft = ""
             st.rerun()
 
-if st.button(
-    "💬 Other Help (Ask About Anything!)",
-    key="btn_other_help",
-    type="primary" if st.session_state.mode == "other" else "secondary",
-    width="stretch",
-):
-    st.session_state.mode = "other"
-    st.session_state.result = None
-    st.session_state.safety = None
-    st.session_state.summary_audio = None
-    st.session_state.qa_history = []
-    st.rerun()
+mode_col1, mode_col2 = st.columns(2)
+with mode_col1:
+    if st.button(
+        "💬 Other Help (Ask Anything)",
+        key="btn_other_help",
+        type="primary" if st.session_state.mode == "other" else "secondary",
+        width="stretch",
+    ):
+        st.session_state.mode = "other"
+        st.session_state.result = None
+        st.session_state.safety = None
+        st.session_state.summary_audio = None
+        st.session_state.letter_result = None
+        st.session_state.qa_history = []
+        st.rerun()
+with mode_col2:
+    if st.button(
+        "💌 Voice Letter to Family",
+        key="btn_voice_letter",
+        type="primary" if st.session_state.mode == "letter" else "secondary",
+        width="stretch",
+    ):
+        st.session_state.mode = "letter"
+        st.session_state.result = None
+        st.session_state.safety = None
+        st.session_state.summary_audio = None
+        st.session_state.letter_result = None
+        st.session_state.qa_history = []
+        st.rerun()
 
-if st.session_state.mode == "other":
+if st.session_state.mode == "letter":
+    st.markdown('<div class="gs-step">2. Speak a message for your family</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="gs-hint">Talk naturally. GharSaathi cleans up pauses, fixes dates and numbers, and prepares a neat WhatsApp letter (with an English copy for grandkids!).</div>',
+        unsafe_allow_html=True,
+    )
+    letter_audio = st.audio_input("Tap to speak your family letter", key="voice_letter_mic")
+    if letter_audio is not None:
+        l_bytes = letter_audio.getvalue()
+        l_sig = (len(l_bytes), hash(l_bytes[:2048]))
+        if l_sig != st.session_state.last_letter_audio_sig:
+            with st.spinner("Turning your voice into a neat letter..."):
+                try:
+                    dictated = dictate_message(
+                        audio_bytes=l_bytes,
+                        filename=letter_audio.name or "letter.wav",
+                        mime_type=letter_audio.type or "audio/wav",
+                        language_code=lang_cfg["code"],
+                        mode="codemix" if lang_cfg["dialect"] == "mewari" else "transcribe",
+                        api_key=active_key or None,
+                    )
+                    en_copy = ""
+                    if dictated["text"] and lang_cfg["code"] != "en-IN":
+                        try:
+                            en_copy = translate_text(
+                                dictated["text"],
+                                target_language_code="en-IN",
+                                source_language_code=lang_cfg["code"],
+                                api_key=active_key or None,
+                            )
+                        except SarvamError:
+                            en_copy = ""
+                    st.session_state.letter_result = {**dictated, "english": en_copy}
+                    st.session_state.last_letter_audio_sig = l_sig
+                    st.rerun()
+                except SarvamError as exc:
+                    st.error(str(exc))
+
+    if st.session_state.letter_result:
+        lr = st.session_state.letter_result
+        st.markdown(
+            f"""
+            <div class="gs-cream-card">
+                <span class="gs-badge">Clean Voice Letter (Dictate)</span>
+                <div class="gs-headline">Ready to send to family!</div>
+                <div class="gs-point">{html.escape(lr["text"])}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
+        )
+        if lr.get("english"):
+            st.markdown(
+                f'<div class="gs-dates-box"><strong>English copy for grandkids:</strong><br>{html.escape(lr["english"])}</div>',
+                unsafe_allow_html=True,
+            )
+        if lr.get("transcript") and lr["transcript"] != lr["text"]:
+            with st.expander("See raw words heard before cleanup"):
+                st.write(lr["transcript"])
+
+        wa_letter = lr["text"]
+        if lr.get("english"):
+            wa_letter = f"{lr['text']}\n\n(English: {lr['english']})"
+
+        saved_contacts: list[dict[str, str]] = st.session_state.family_contacts
+        if saved_contacts:
+            for c in saved_contacts:
+                digits = normalize_phone_digits(c["phone"])
+                st.link_button(
+                    f"📲 Send Letter to {c['name']} on WhatsApp",
+                    f"https://wa.me/{digits}?text={quote(wa_letter)}",
+                    width="stretch",
+                )
+        else:
+            st.link_button(
+                "📲 Send Letter on WhatsApp",
+                f"https://wa.me/?text={quote(wa_letter)}",
+                width="stretch",
+            )
+elif st.session_state.mode == "other":
     st.markdown('<div class="gs-step">2. Speak or type what you need help with</div>', unsafe_allow_html=True)
     st.markdown(
         '<div class="gs-hint">Examples: "How do I send a photo on WhatsApp?", "Someone called asking for my OTP", "Write a birthday message for my grandson".</div>',
@@ -580,6 +771,7 @@ if st.session_state.mode == "other":
                     result = help_with_anything(
                         user_request=other_text,
                         language_label=language_label,
+                        model_label=model_label,
                         api_key=active_key or None,
                     )
                 with st.spinner("Recording slow, clear voice..."):
@@ -669,6 +861,7 @@ else:
                         original_text=doc_text,
                         translated_text=translated,
                         language_label=language_label,
+                        model_label=model_label,
                         api_key=active_key or None,
                     )
                 with st.spinner("Recording slow, clear voice..."):

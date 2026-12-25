@@ -64,6 +64,55 @@ class TestSarvamClientHelpers(unittest.TestCase):
         self.assertIn("Mewari (मेवाड़ी · Experimental)", sc.LANGUAGES)
         self.assertGreaterEqual(len(sc.LANGUAGES), 12)
 
+    def test_build_chat_payload_handles_token_factory_models(self) -> None:
+        sarvam_p = sc._build_chat_payload("Sarvam 105B (Default)", "sys", "hi", 0.4, 1000)
+        self.assertEqual(sarvam_p["model"], "sarvam-105b")
+        self.assertEqual(sarvam_p["reasoning_effort"], "none")
+
+        gemma_p = sc._build_chat_payload("Gemma 4 31B (Token Factory)", "sys", "hi", 0.4, 1000)
+        self.assertEqual(gemma_p["model"], "gemma4")
+        self.assertNotIn("reasoning_effort", gemma_p)
+
+        qwen_p = sc._build_chat_payload("Qwen 3.8 27B (Token Factory)", "sys", "hi", 0.4, 1000)
+        self.assertEqual(qwen_p["model"], "qwen38-27b")
+        self.assertEqual(qwen_p["reasoning_effort"], "none")
+
+    def test_parse_dictate_response_falls_back_to_transcript(self) -> None:
+        cleaned = sc._parse_dictate_response(
+            {"transcript": "um call me tomorrow at five", "text": "Call me tomorrow at 5 PM."}
+        )
+        self.assertEqual(cleaned["text"], "Call me tomorrow at 5 PM.")
+        self.assertEqual(cleaned["transcript"], "um call me tomorrow at five")
+
+        fallback = sc._parse_dictate_response({"transcript": "Namaste beta", "text": ""})
+        self.assertEqual(fallback["text"], "Namaste beta")
+
+    def test_extract_cloned_audio_bytes_supports_json_and_raw(self) -> None:
+        import base64
+
+        class FakeResponse:
+            def __init__(self, headers, json_body=None, content=b""):
+                self.headers = headers
+                self._json = json_body
+                self.content = content
+
+            def json(self):
+                if self._json is None:
+                    raise ValueError("not json")
+                return self._json
+
+        raw_wav = b"RIFFfakewav"
+        encoded = base64.b64encode(raw_wav).decode("ascii")
+
+        r_json = FakeResponse({"Content-Type": "application/json"}, json_body={"audio": encoded})
+        self.assertEqual(sc._extract_cloned_audio_bytes(r_json), raw_wav)
+
+        r_nested = FakeResponse({"Content-Type": "application/json"}, json_body={"data": {"audio": encoded}})
+        self.assertEqual(sc._extract_cloned_audio_bytes(r_nested), raw_wav)
+
+        r_raw = FakeResponse({"Content-Type": "audio/wav"}, content=raw_wav)
+        self.assertEqual(sc._extract_cloned_audio_bytes(r_raw), raw_wav)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -1,12 +1,15 @@
 """REST client for Sarvam AI APIs used by GharSaathi.
 
-Sarvam products used (all 6!):
+Sarvam products used (9 of 11!):
 1. Document AI (Sarvam Vision) - Parse PDFs / photos of prescriptions, bills, letters
 2. Sarvam Prism (Decisions)    - Scam / phishing, urgency & family-alert shield with probabilities
 3. Mayura (mayura:v1)          - Translate parsed English text into Indian languages
 4. Sarvam 105B (sarvam-105b)   - Simplify jargon + Mewari dialect adaptation + Q&A + family summary
-5. Bulbul (bulbul:v3)          - Slow, warm Text-to-Speech read-aloud for grandparents
+5. Token Factory               - Open-weight LLMs (Gemma 4 31B, Qwen 3.8 27B) via /v2/chat/completions
 6. Saaras (saaras:v4)          - Speech-to-Text for grandparent voice questions
+7. Dictate (dictate-v1)        - Clean, punctuated Voice Letters to family (removes fillers)
+8. Bulbul (bulbul:v3)          - Slow, warm Text-to-Speech read-aloud for grandparents
+9. Content Studio (Voice Clone)- Instant cloned family voice via /voices/create & /voices/clone
 """
 
 from __future__ import annotations
@@ -97,6 +100,45 @@ LANGUAGES: dict[str, dict[str, Any]] = {
 }
 
 TTS_SPEAKERS = ["priya", "shubh", "ritu", "kavya", "simran", "aditya", "rahul"]
+
+# Sarvam 105B + open-weight Token Factory models on /v2/chat/completions
+TOKEN_FACTORY_MODELS: dict[str, dict[str, Any]] = {
+    "Sarvam 105B (Default)": {
+        "id": "sarvam-105b",
+        "disable_reasoning": True,
+    },
+    "Gemma 4 31B (Token Factory)": {
+        "id": "gemma4",
+        "disable_reasoning": False,
+    },
+    "Qwen 3.8 27B (Token Factory)": {
+        "id": "qwen38-27b",
+        "disable_reasoning": True,
+    },
+}
+
+
+def _build_chat_payload(
+    model_label: str,
+    system_prompt: str,
+    user_content: str,
+    temperature: float,
+    max_tokens: int,
+) -> dict[str, Any]:
+    """Build a /v2/chat/completions payload for Sarvam 105B or Token Factory models."""
+    cfg = TOKEN_FACTORY_MODELS.get(model_label, TOKEN_FACTORY_MODELS["Sarvam 105B (Default)"])
+    payload: dict[str, Any] = {
+        "model": cfg["id"],
+        "messages": [
+            {"role": "system", "content": system_prompt},
+            {"role": "user", "content": user_content},
+        ],
+        "temperature": temperature,
+        "max_tokens": max_tokens,
+    }
+    if cfg.get("disable_reasoning"):
+        payload["reasoning_effort"] = "none"
+    return payload
 
 
 class SarvamError(RuntimeError):
@@ -418,6 +460,7 @@ def explain_document_for_grandparents(
     original_text: str,
     translated_text: str,
     language_label: str = "Mewari (मेवाड़ी · Experimental)",
+    model_label: str = "Sarvam 105B (Default)",
     api_key: str | None = None,
 ) -> dict[str, Any]:
     """Turn a confusing document into warm, simple, large-print guidance + family summary."""
@@ -453,23 +496,20 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
         f"Initial translation (reference):\n{translated_text.strip()[:2500]}"
     )
 
-    payload = {
-        "model": "sarvam-105b",
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_content},
-        ],
-        "reasoning_effort": "none",
-        "temperature": 0.4,
-        "max_tokens": 2500,
-    }
+    payload = _build_chat_payload(
+        model_label=model_label,
+        system_prompt=system_prompt,
+        user_content=user_content,
+        temperature=0.4,
+        max_tokens=2500,
+    )
     response = _post_with_retry(
         f"{BASE_URL}/v2/chat/completions",
         headers=_headers(key),
         json=payload,
         timeout=90,
     )
-    _raise_for_api_error(response, "Sarvam 105B")
+    _raise_for_api_error(response, f"{model_label}")
 
     data = response.json()
     content = _extract_message_text(data)
@@ -544,6 +584,7 @@ Return ONLY valid JSON:
 def help_with_anything(
     user_request: str,
     language_label: str = "Mewari (मेवाड़ी · Experimental)",
+    model_label: str = "Sarvam 105B (Default)",
     api_key: str | None = None,
 ) -> dict[str, Any]:
     """Give a warm, simple, step-by-step answer to any everyday question from a grandparent."""
@@ -573,23 +614,20 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
   "family_whatsapp_summary": "Short English note for family on WhatsApp"
 }}"""
 
-    payload = {
-        "model": "sarvam-105b",
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": f"Grandparent says: {user_request.strip()[:2000]}"},
-        ],
-        "reasoning_effort": "none",
-        "temperature": 0.4,
-        "max_tokens": 1800,
-    }
+    payload = _build_chat_payload(
+        model_label=model_label,
+        system_prompt=system_prompt,
+        user_content=f"Grandparent says: {user_request.strip()[:2000]}",
+        temperature=0.4,
+        max_tokens=1800,
+    )
     response = _post_with_retry(
         f"{BASE_URL}/v2/chat/completions",
         headers=_headers(key),
         json=payload,
         timeout=90,
     )
-    _raise_for_api_error(response, "Sarvam 105B Help")
+    _raise_for_api_error(response, f"{model_label} Help")
 
     content = _extract_message_text(response.json())
     parsed = _extract_json(content)
@@ -635,7 +673,49 @@ def transcribe_audio(
 
 
 # ---------------------------------------------------------------------------
-# 6. Bulbul v3: Slow, Warm Text-to-Speech
+# 6. Dictate (dictate-v1): Clean Voice Letters to Family
+# ---------------------------------------------------------------------------
+def _parse_dictate_response(data: dict[str, Any]) -> dict[str, Any]:
+    """Normalize Dictate API response into raw transcript + cleaned text."""
+    transcript = str(data.get("transcript") or "").strip()
+    cleaned = str(data.get("text") or transcript).strip()
+    return {
+        "transcript": transcript,
+        "text": cleaned,
+        "corrections": list(data.get("corrections") or []),
+        "model": str(data.get("model") or "dictate-v1"),
+    }
+
+
+def dictate_message(
+    audio_bytes: bytes,
+    filename: str = "letter.wav",
+    mime_type: str = "audio/wav",
+    language_code: str = "hi-IN",
+    mode: str = "codemix",
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Turn a grandparent's voice message into clean, punctuated text via Sarvam Dictate."""
+    key = get_api_key(api_key)
+    data: dict[str, str] = {
+        "model": "dictate-v1",
+        "language_code": language_code,
+        "mode": mode,
+    }
+    files = {"file": (filename, audio_bytes, mime_type)}
+    response = _post_with_retry(
+        f"{BASE_URL}/v2/dictate",
+        headers=_headers(key, json_content=False),
+        data=data,
+        files=files,
+        timeout=60,
+    )
+    _raise_for_api_error(response, "Dictate")
+    return _parse_dictate_response(response.json())
+
+
+# ---------------------------------------------------------------------------
+# 7. Bulbul v3: Slow, Warm Text-to-Speech
 # ---------------------------------------------------------------------------
 def synthesize_speech(
     text: str,
@@ -669,3 +749,125 @@ def synthesize_speech(
     if not audios:
         raise SarvamError("Bulbul TTS returned no audio.")
     return base64.b64decode(audios[0])
+
+
+# ---------------------------------------------------------------------------
+# 8. Content Studio: Instant Family Voice Cloning (/voices/*)
+# ---------------------------------------------------------------------------
+def _extract_cloned_audio_bytes(response: requests.Response) -> bytes:
+    """Handle either base64 JSON audio payload or raw binary audio from /voices/clone."""
+    content_type = (response.headers.get("Content-Type") or "").lower()
+    if "audio/" in content_type or "octet-stream" in content_type:
+        if response.content:
+            return response.content
+    try:
+        payload = response.json()
+    except ValueError as exc:
+        if response.content:
+            return response.content
+        raise SarvamError("Voice Clone returned an empty response.") from exc
+
+    audio_b64 = payload.get("audio")
+    if not audio_b64 and isinstance(payload.get("data"), dict):
+        audio_b64 = payload["data"].get("audio")
+    if not audio_b64 and isinstance(payload.get("audios"), list) and payload["audios"]:
+        audio_b64 = payload["audios"][0]
+    if not audio_b64:
+        raise SarvamError(f"Voice Clone returned no audio field: {str(payload)[:250]}")
+    return base64.b64decode(audio_b64)
+
+
+def create_cloned_voice(
+    audio_bytes: bytes,
+    name: str,
+    language_code: str = "hi-IN",
+    filename: str = "family_voice.wav",
+    mime_type: str = "audio/wav",
+    remove_background_noise: bool = True,
+    api_key: str | None = None,
+) -> dict[str, Any]:
+    """Create a saved family voice via Sarvam Content Studio Instant Voice Cloning."""
+    key = get_api_key(api_key)
+    clean_name = name.strip()[:100]
+    if not clean_name:
+        raise SarvamError("Please enter a name for the family voice.")
+
+    files = {"file": (filename, audio_bytes, mime_type)}
+    data = {
+        "name": clean_name,
+        "language": language_code,
+        "remove_background_noise": "true" if remove_background_noise else "false",
+    }
+    response = _post_with_retry(
+        f"{BASE_URL}/voices/create",
+        headers=_headers(key, json_content=False),
+        data=data,
+        files=files,
+        timeout=90,
+    )
+    _raise_for_api_error(response, "Content Studio Voice Create")
+    payload = response.json()
+    info = payload.get("data") if isinstance(payload.get("data"), dict) else payload
+    voice_id = str(info.get("voice_id") or "").strip()
+    if not voice_id:
+        raise SarvamError(f"Voice Create did not return a voice_id: {str(payload)[:250]}")
+    return {
+        "voice_id": voice_id,
+        "name": str(info.get("name") or clean_name),
+        "language": str(info.get("language") or language_code),
+        "reference_text": str(info.get("reference_text") or ""),
+        "sample_duration_seconds": info.get("sample_duration_seconds"),
+    }
+
+
+def list_cloned_voices(api_key: str | None = None) -> list[dict[str, str]]:
+    """List cloned voices saved in the Sarvam workspace."""
+    key = get_api_key(api_key)
+    response = requests.get(
+        f"{BASE_URL}/voices",
+        headers=_headers(key, json_content=False),
+        timeout=30,
+    )
+    _raise_for_api_error(response, "Content Studio List Voices")
+    payload = response.json()
+    raw_items = payload.get("data") or payload.get("voices") or []
+    if isinstance(raw_items, dict):
+        raw_items = raw_items.get("voices") or []
+    voices: list[dict[str, str]] = []
+    for item in raw_items:
+        if isinstance(item, dict) and item.get("voice_id"):
+            voices.append(
+                {
+                    "voice_id": str(item["voice_id"]),
+                    "name": str(item.get("name") or item["voice_id"]),
+                    "language": str(item.get("language") or ""),
+                }
+            )
+    return voices
+
+
+def synthesize_with_cloned_voice(
+    text: str,
+    voice_id: str,
+    language_code: str = "hi-IN",
+    api_key: str | None = None,
+) -> bytes:
+    """Synthesize speech in a saved family voice via Sarvam Content Studio."""
+    key = get_api_key(api_key)
+    safe_text = text.strip()[:980]
+    if not safe_text:
+        raise SarvamError("Nothing to speak.")
+
+    data = {
+        "voice_id": voice_id.strip(),
+        "text": safe_text,
+        "language_code": language_code,
+    }
+    response = _post_with_retry(
+        f"{BASE_URL}/voices/clone",
+        headers=_headers(key, json_content=False),
+        data=data,
+        timeout=60,
+    )
+    _raise_for_api_error(response, "Content Studio Voice Clone")
+    return _extract_cloned_audio_bytes(response)
