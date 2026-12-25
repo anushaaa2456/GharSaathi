@@ -131,9 +131,11 @@ def _raise_for_api_error(response: requests.Response, service: str) -> None:
     raise SarvamError(f"{service} failed ({response.status_code}): {detail}")
 
 
-def _extract_json(raw_text: str) -> dict[str, Any]:
+def _extract_json(raw_text: str | None) -> dict[str, Any]:
     """Parse JSON safely even if wrapped in markdown fences."""
-    cleaned = raw_text.strip()
+    if not raw_text or not str(raw_text).strip():
+        raise SarvamError("Sarvam 105B returned empty content (try again or raise max_tokens).")
+    cleaned = str(raw_text).strip()
     fence_match = re.search(r"```(?:json)?\s*(\{.*\})\s*```", cleaned, flags=re.DOTALL)
     if fence_match:
         cleaned = fence_match.group(1)
@@ -145,7 +147,27 @@ def _extract_json(raw_text: str) -> dict[str, Any]:
     try:
         return json.loads(cleaned)
     except json.JSONDecodeError as exc:
-        raise SarvamError(f"Could not parse JSON from Sarvam 105B: {raw_text[:400]}") from exc
+        raise SarvamError(f"Could not parse JSON from Sarvam 105B: {cleaned[:400]}") from exc
+
+
+def _extract_message_text(data: dict[str, Any]) -> str:
+    """Pull text from a /v2/chat/completions response, guarding against null content."""
+    try:
+        choice = data["choices"][0]
+        message = choice["message"]
+    except (KeyError, IndexError, TypeError) as exc:
+        raise SarvamError(f"Unexpected Sarvam 105B response shape: {data}") from exc
+
+    content = message.get("content")
+    if isinstance(content, str) and content.strip():
+        return content
+
+    finish_reason = choice.get("finish_reason")
+    if finish_reason == "length":
+        raise SarvamError(
+            "Sarvam 105B ran out of tokens before replying (finish_reason=length)."
+        )
+    raise SarvamError(f"Sarvam 105B returned empty content (finish_reason={finish_reason}).")
 
 
 # ---------------------------------------------------------------------------
@@ -380,8 +402,9 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_content},
         ],
+        "reasoning_effort": None,
         "temperature": 0.3,
-        "max_tokens": 1400,
+        "max_tokens": 2048,
     }
     response = requests.post(
         f"{BASE_URL}/v2/chat/completions",
@@ -392,11 +415,7 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
     _raise_for_api_error(response, "Sarvam 105B")
 
     data = response.json()
-    try:
-        content = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError, TypeError) as exc:
-        raise SarvamError(f"Unexpected Sarvam 105B response shape: {data}") from exc
-
+    content = _extract_message_text(data)
     parsed = _extract_json(content)
     return {
         "doc_type": str(parsed.get("doc_type") or "Document"),
@@ -445,8 +464,9 @@ Return ONLY valid JSON:
                 "content": f"Document:\n{original_text.strip()[:3000]}\n\nGrandparent's question: {question.strip()}",
             },
         ],
+        "reasoning_effort": None,
         "temperature": 0.2,
-        "max_tokens": 600,
+        "max_tokens": 1024,
     }
     response = requests.post(
         f"{BASE_URL}/v2/chat/completions",
@@ -456,7 +476,7 @@ Return ONLY valid JSON:
     )
     _raise_for_api_error(response, "Sarvam 105B Q&A")
 
-    content = response.json()["choices"][0]["message"]["content"]
+    content = _extract_message_text(response.json())
     parsed = _extract_json(content)
     return {
         "answer": str(parsed.get("answer") or ""),
