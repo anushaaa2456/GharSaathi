@@ -123,6 +123,7 @@ st.set_page_config(
 
 def init_state() -> None:
     st.session_state.setdefault("mode", "paper")
+    st.session_state.setdefault("language_label", list(LANGUAGES.keys())[0])
     st.session_state.setdefault("doc_text", "")
     st.session_state.setdefault("other_help_text", "")
     st.session_state.setdefault("last_other_audio_sig", None)
@@ -182,7 +183,7 @@ with st.sidebar:
     st.caption("✅ Ready to use" if active_key else "⚠️ Ask family to add the API key above or in Secrets/.env")
 
     st.divider()
-    language_label = st.selectbox("Language", list(LANGUAGES.keys()), index=0)
+    language_label = st.session_state.language_label
     lang_cfg = LANGUAGES[language_label]
 
     text_size_label = st.radio(
@@ -224,7 +225,7 @@ with st.sidebar:
 
     if len(contacts) < 4:
         with st.form("add_contact_form", clear_on_submit=True):
-            new_name = st.text_input("Name", placeholder="e.g., Anusha (Granddaughter)")
+            new_name = st.text_input("Name", placeholder="e.g., Anusha")
             new_phone = st.text_input("Phone", placeholder="e.g., 9876543210")
             if st.form_submit_button("Save Contact", width="stretch"):
                 if new_name.strip() and len(re.sub(r"\D", "", new_phone)) >= 10:
@@ -410,12 +411,20 @@ st.markdown(
         font-weight: 700;
         margin-bottom: 0.45rem;
     }}
-    .stButton > button, .stLinkButton > a {{
+    .stButton > button, .stLinkButton > a, .stDownloadButton > button {{
         font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
         min-height: 54px !important;
         border-radius: 14px !important;
-        font-size: 1.06rem !important;
+        font-size: 1.14rem !important;
         font-weight: 700 !important;
+    }}
+    .st-key-btn_other_help button {{
+        background: #fef3c7 !important;
+        color: #78350f !important;
+        border: 2px solid #d97706 !important;
+    }}
+    .st-key-btn_other_help button:hover {{
+        background: #fde68a !important;
     }}
     textarea, input {{
         font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
@@ -430,14 +439,57 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# Quick controls strip right on the main screen (no hunting in the sidebar!)
-lang_col, reset_col = st.columns([2.2, 1])
+# Quick controls strip right on the main screen (1-tap language switch + reset)
+lang_col, reset_col = st.columns([2.2, 1], vertical_alignment="bottom")
 with lang_col:
-    st.markdown(f"**Speaking language:** {html.escape(language_label)}")
+    selected_lang = st.selectbox(
+        "Speaking language",
+        list(LANGUAGES.keys()),
+        index=list(LANGUAGES.keys()).index(st.session_state.language_label),
+        key="main_language_picker",
+    )
+    if selected_lang != st.session_state.language_label:
+        st.session_state.language_label = selected_lang
+        st.rerun()
+    language_label = st.session_state.language_label
+    lang_cfg = LANGUAGES[language_label]
 with reset_col:
     if st.button("🔄 Start Over", width="stretch"):
         reset_all()
         st.rerun()
+
+def build_spoken_text(summary: str, safety: dict[str, Any] | None, lang_code: str) -> str:
+    """Prepend a clear scam alert before TTS playback if Sarvam Prism flags high risk."""
+    if safety and safety.get("scam_prob", 0.0) >= 0.5:
+        if lang_code == "hi-IN":
+            prefix = "सावधान! यह संदेश नकली या धोखाधड़ी वाला लग रहा है। किसी लिंक पर क्लिक न करें और ओटीपी या पिन किसी को न बताएं। "
+        else:
+            prefix = "Warning! This message may be a scam. Do not click any link and do not share your OTP or PIN. "
+        return prefix + summary
+    return summary
+
+
+def synthesize_audio_safe(
+    text: str,
+    language_code: str,
+    speaker: str,
+    pace: float,
+    api_key: str | None,
+) -> bytes | None:
+    """Generate TTS audio, returning None gracefully if voice synthesis hiccups."""
+    if not text.strip():
+        return None
+    try:
+        return synthesize_speech(
+            text=text,
+            language_code=language_code,
+            speaker=speaker,
+            pace=pace,
+            api_key=api_key,
+        )
+    except SarvamError:
+        return None
+
 
 # Step 1: Choose a sample paper, upload one, OR tap Other Help for anything else
 st.markdown('<div class="gs-step">1. How can I help you today?</div>', unsafe_allow_html=True)
@@ -531,8 +583,9 @@ if st.session_state.mode == "other":
                         api_key=active_key or None,
                     )
                 with st.spinner("Recording slow, clear voice..."):
-                    audio = synthesize_speech(
-                        text=result["spoken_summary"],
+                    spoken_full = build_spoken_text(result["spoken_summary"], safety, lang_cfg["code"])
+                    audio = synthesize_audio_safe(
+                        text=spoken_full,
                         language_code=lang_cfg["code"],
                         speaker=speaker,
                         pace=pace,
@@ -619,8 +672,9 @@ else:
                         api_key=active_key or None,
                     )
                 with st.spinner("Recording slow, clear voice..."):
-                    audio = synthesize_speech(
-                        text=result["spoken_summary"],
+                    spoken_full = build_spoken_text(result["spoken_summary"], safety, lang_cfg["code"])
+                    audio = synthesize_audio_safe(
+                        text=spoken_full,
                         language_code=lang_cfg["code"],
                         speaker=speaker,
                         pace=pace,
@@ -652,6 +706,8 @@ if st.session_state.result:
             unsafe_allow_html=True,
         )
         st.audio(st.session_state.summary_audio, format="audio/wav")
+    else:
+        st.info("Voice playback is unavailable right now, so please read the large-print card below.")
 
     # Plain-language Safety Banner (no confusing decimals)
     if safety:
@@ -714,10 +770,35 @@ if st.session_state.result:
             unsafe_allow_html=True,
         )
 
-    # One-tap WhatsApp family share button right out in the open!
+    # One-tap WhatsApp family share button + Saveable summary card
     wa_text = res.get("family_whatsapp_summary") or res.get("headline", "")
     wa_url = f"https://wa.me/?text={quote(wa_text)}"
-    st.link_button("📲 Send This Summary to Family on WhatsApp", wa_url, width="stretch")
+    save_col, wa_col_top = st.columns(2)
+    with wa_col_top:
+        st.link_button("📲 Send to Family (WhatsApp)", wa_url, width="stretch")
+    with save_col:
+        printable_lines = [
+            f"GharSaathi Summary ({res['doc_type']})",
+            f"Language: {language_label}",
+            "",
+            res["headline"],
+            "",
+            *[f"- {p}" for p in res["simple_points"]],
+        ]
+        if res["important_dates_or_amounts"]:
+            printable_lines += ["", "Important dates, doses & amounts:", *[f"- {d}" for d in res["important_dates_or_amounts"]]]
+        if res.get("safety_note"):
+            printable_lines += ["", f"Note: {res['safety_note']}"]
+        if res.get("hindi_backup"):
+            printable_lines += ["", "Hindi backup:", res["hindi_backup"]]
+        printable_lines += ["", "Family summary:", wa_text]
+        st.download_button(
+            "📄 Save / Print Summary",
+            data="\n".join(printable_lines),
+            file_name="gharsaathi_summary.txt",
+            mime="text/plain",
+            width="stretch",
+        )
 
     with st.expander("See Hindi text / family copy"):
         if lang_cfg["dialect"] == "mewari" and res.get("hindi_backup"):
@@ -778,7 +859,7 @@ if st.session_state.result:
                         api_key=active_key or None,
                     )
                 with st.spinner("Recording voice reply..."):
-                    q_wav = synthesize_speech(
+                    q_wav = synthesize_audio_safe(
                         text=qa["answer"],
                         language_code=lang_cfg["code"],
                         speaker=speaker,
@@ -796,7 +877,8 @@ if st.session_state.result:
     for turn in reversed(st.session_state.qa_history):
         st.markdown(f"**You asked:** {turn['q']}")
         st.markdown(f'<div class="gs-answer-card">{html.escape(turn["a"])}</div>', unsafe_allow_html=True)
-        st.audio(turn["audio"], format="audio/wav")
+        if turn.get("audio"):
+            st.audio(turn["audio"], format="audio/wav")
         if lang_cfg["dialect"] == "mewari" and turn.get("hi"):
             st.caption(f"Hindi: {turn['hi']}")
 
@@ -837,9 +919,9 @@ if st.session_state.result:
             width="stretch",
         )
         st.caption(
-            "Tip: Open the left sidebar (`>`) under **Family Setup** to save trusted "
+            "Tip: Open the left sidebar (`>>` top-left) under **Family Setup** to save trusted "
             "family names and phone numbers for one-tap calling."
         )
 
 st.divider()
-st.caption("Made with ❤️ for our grandparents · Powered by Sarvam AI (open the left sidebar `>` for language, text size & API key setup).")
+st.caption("Made with ❤️ for our grandparents · Powered by Sarvam AI (tap `>>` top-left for text size, voice, and family contacts).")
