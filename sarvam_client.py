@@ -38,7 +38,14 @@ LANGUAGES: dict[str, dict[str, Any]] = {
             "Address the elder warmly (e.g., 'बासा' / 'थे'). Use natural Mewari grammar "
             "and words (like 'थांने', 'अठे', 'इण', 'कदी', 'घणो', 'हुवै', 'राखजो', 'लेणो', "
             "'बिलास' avoided; keep numbers, dates, medicine names, and rupee amounts crystal "
-            "clear!). Keep sentences very short and easy to understand."
+            "clear!). Keep sentences very short and easy to understand.\n"
+            "Follow these Mewari style examples (do NOT drift into plain Hindi):\n"
+            "- Instead of 'यह गोली सुबह नाश्ते के बाद लें', write: "
+            "'बासा, आ गोली हर रोज सवेरे नाश्ता पाछे एक लेणी है।'\n"
+            "- Instead of 'अंतिम तिथि 5 जनवरी है, देर से भरने पर 75 रुपये अतिरिक्त लगेंगे', write: "
+            "'इण बिल ने 5 जनवरी पेलां भर दीजो, नी तो 75 रुपया ज्यादा लागसी।'\n"
+            "- Instead of 'यह संदेश नकली हो सकता है, OTP किसी को न बताएं', write: "
+            "'ध्यान राखजो बासा, आ खबर नकली लाग री है। कोई ने भी थांरो OTP मत बताजो।'"
         ),
     },
     "Hindi (हिन्दी)": {
@@ -206,6 +213,37 @@ def expand_common_abbreviations(text: str) -> str:
     for pattern, replacement in _ABBREVIATION_PATTERNS:
         expanded = re.sub(pattern, replacement, expanded)
     return expanded
+
+
+def extract_keyterms(text: str, max_terms: int = 20) -> list[str]:
+    """Extract distinct domain terms (medicines, acronyms, numbers, capitalized words) for Saaras v4."""
+    if not text or not text.strip():
+        return []
+    candidates: list[str] = []
+    # Capitalized brand/clinic/medicine names and acronyms (2+ letters)
+    for match in re.findall(r"\b[A-Z][A-Za-z0-9\-]{1,40}\b", text):
+        if match.lower() in {
+            "the", "and", "for", "with", "only", "your", "dear", "note",
+            "date", "time", "name", "from", "this", "that", "into", "after",
+            "before", "will", "never", "please", "kindly", "visit", "bring",
+        }:
+            continue
+        candidates.append(match)
+    # Dosages / amounts like 40mg, 650mg, 184 kWh
+    for match in re.findall(r"\b\d+\s?(?:mg|ml|mcg|kWh|Rs\.?)\b", text, flags=re.IGNORECASE):
+        candidates.append(match.strip())
+
+    seen: set[str] = set()
+    unique: list[str] = []
+    for term in candidates:
+        clean = term.strip()[:64]
+        key = clean.lower()
+        if clean and key not in seen:
+            seen.add(key)
+            unique.append(clean)
+        if len(unique) >= min(max_terms, 50):
+            break
+    return unique
 
 
 def chunk_text(text: str, max_chars: int = 950, max_total: int = 2800) -> list[str]:
@@ -430,6 +468,12 @@ def translate_text(
         return ""
     if target_language_code == "en-IN":
         return cleaned
+    # Skip redundant API call when text is already largely in Devanagari for hi-IN
+    if target_language_code == "hi-IN" and source_language_code == "auto":
+        devanagari_chars = sum(1 for ch in cleaned if "\u0900" <= ch <= "\u097F")
+        latin_chars = sum(1 for ch in cleaned if ch.isascii() and ch.isalpha())
+        if devanagari_chars >= 15 and devanagari_chars > latin_chars * 2:
+            return cleaned
 
     pieces = chunk_text(cleaned, max_chars=950, max_total=2800)
 
@@ -480,13 +524,22 @@ Important safety & clarity rules:
 - Also provide a crisp `hindi_backup` (simple Hindi in Devanagari) so family members or elders can double-check easily.
 - Also provide a short `family_whatsapp_summary` in simple English (3-4 lines) so the elder can tap one button to keep their kids/grandkids updated.
 - Write `spoken_summary` (3-4 short conversational sentences, plain text, no markdown/emojis/bullets) that sounds warm and clear when read aloud via TTS.
+- If the document is a prescription or mentions medicine timings, populate `medicine_schedule` (`morning`, `afternoon`, `night`, `as_needed` arrays with crisp 1-line instructions like "Telma 40mg: 1 tablet after breakfast"). Otherwise leave those arrays empty `[]`.
+- If the document looks suspicious or scam-like, list up to 4 plain-language `red_flags` explaining WHY (e.g., "Threatens to block account in 2 hours", "Asks for OTP or ATM PIN", "Uses a suspicious link"). Otherwise leave `red_flags` empty `[]`.
 
 Return ONLY valid JSON matching this exact schema (no markdown fences):
 {{
-  "doc_type": "e.g., Medicine Prescription / Electricity Bill / Bank Letter / Lab Report",
+  "doc_type": "e.g., Medicine Prescription / Electricity Bill / Bank Letter / Lab Report / Scam Alert",
   "headline": "Short comforting 1-line summary in target language",
   "simple_points": ["Short point 1", "Short point 2", "Short point 3"],
   "important_dates_or_amounts": ["Key date/amount/dosage preserved accurately"],
+  "medicine_schedule": {{
+    "morning": ["Short morning dose or empty list"],
+    "afternoon": ["Short afternoon dose or empty list"],
+    "night": ["Short night dose or empty list"],
+    "as_needed": ["Short conditional dose like fever medicine, or empty list"]
+  }},
+  "red_flags": ["Plain-language warning sign if suspicious, or empty list"],
   "safety_note": "Gentle reminder (e.g., check with doctor / pay before due date)",
   "hindi_backup": "Simple 2-3 sentence Hindi summary in Devanagari",
   "spoken_summary": "Warm 3-4 sentences to read aloud via TTS",
@@ -516,6 +569,11 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
     data = response.json()
     content = _extract_message_text(data)
     parsed = _extract_json(content)
+    raw_sched = parsed.get("medicine_schedule") if isinstance(parsed.get("medicine_schedule"), dict) else {}
+    medicine_schedule = {
+        slot: [str(x) for x in (raw_sched.get(slot) or []) if str(x).strip()]
+        for slot in ("morning", "afternoon", "night", "as_needed")
+    }
     return {
         "doc_type": str(parsed.get("doc_type") or "Document"),
         "headline": str(parsed.get("headline") or ""),
@@ -523,6 +581,8 @@ Return ONLY valid JSON matching this exact schema (no markdown fences):
         "important_dates_or_amounts": [
             str(x) for x in (parsed.get("important_dates_or_amounts") or []) if str(x).strip()
         ],
+        "medicine_schedule": medicine_schedule,
+        "red_flags": [str(x) for x in (parsed.get("red_flags") or []) if str(x).strip()],
         "safety_note": str(parsed.get("safety_note") or ""),
         "hindi_backup": str(parsed.get("hindi_backup") or ""),
         "spoken_summary": str(parsed.get("spoken_summary") or parsed.get("headline") or ""),
@@ -649,6 +709,7 @@ def transcribe_audio(
     mime_type: str = "audio/wav",
     language_code: str | None = None,
     mode: str = "codemix",
+    keyterms: list[str] | None = None,
     api_key: str | None = None,
 ) -> dict[str, Any]:
     """Transcribe a grandparent's spoken question using Sarvam Saaras v4."""
@@ -656,9 +717,13 @@ def transcribe_audio(
     data: dict[str, str] = {"model": "saaras:v4", "mode": mode}
     if language_code:
         data["language_code"] = language_code
+    if keyterms:
+        clean_terms = [t.strip()[:64] for t in keyterms if str(t).strip()][:50]
+        if clean_terms:
+            data["keyterms"] = json.dumps(clean_terms, ensure_ascii=False)
     files = {"file": (filename, audio_bytes, mime_type)}
 
-    response = requests.post(
+    response = _post_with_retry(
         f"{BASE_URL}/speech-to-text",
         headers=_headers(key, json_content=False),
         data=data,

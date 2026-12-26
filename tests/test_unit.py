@@ -161,6 +161,68 @@ class TestSarvamClientHelpers(unittest.TestCase):
         self.assertEqual(sent_payload["model"], "gemma4")
         self.assertNotIn("reasoning_effort", sent_payload)
 
+    def test_extract_keyterms_picks_medicines_and_dosages(self) -> None:
+        rx = "Dr. A. Mehta Clinic, Udaipur. Tab. Telma 40mg OD. Dolo 650mg only for fever. Rs. 150."
+        terms = sc.extract_keyterms(rx)
+        self.assertIn("Telma", terms)
+        self.assertIn("Dolo", terms)
+        self.assertIn("40mg", terms)
+        self.assertIn("650mg", terms)
+        self.assertLessEqual(len(terms), 50)
+
+    def test_transcribe_audio_encodes_keyterms_as_json_array(self) -> None:
+        fake_resp = MagicMock(status_code=200, ok=True)
+        fake_resp.json.return_value = {"transcript": "Telma kab leni hai?"}
+        with patch.object(sc, "get_api_key", return_value="sk_test"), patch.object(
+            sc, "_post_with_retry", return_value=fake_resp
+        ) as mock_post:
+            out = sc.transcribe_audio(
+                b"RIFFdata",
+                mode="codemix",
+                keyterms=["Telma", "40mg", "Dolo"],
+            )
+        self.assertEqual(out["transcript"], "Telma kab leni hai?")
+        sent_data = mock_post.call_args.kwargs["data"]
+        self.assertEqual(sent_data["model"], "saaras:v4")
+        self.assertEqual(sent_data["keyterms"], '["Telma", "40mg", "Dolo"]')
+
+    def test_translate_text_skips_api_for_devanagari_to_hindi(self) -> None:
+        hi = "यह गोली हर रोज सुबह नाश्ते के बाद एक बार पानी के साथ लेनी है।"
+        with patch.object(sc, "get_api_key", return_value="sk_test"), patch.object(
+            sc, "_post_with_retry"
+        ) as mock_post:
+            out = sc.translate_text(hi, target_language_code="hi-IN", source_language_code="auto")
+        self.assertEqual(out, hi)
+        mock_post.assert_not_called()
+
+    def test_explain_document_returns_medicine_schedule_and_red_flags(self) -> None:
+        fake_resp = MagicMock(status_code=200, ok=True)
+        fake_resp.json.return_value = {
+            "choices": [
+                {
+                    "message": {
+                        "content": (
+                            '{"doc_type": "Prescription", "headline": "OK", '
+                            '"simple_points": ["Take after food"], '
+                            '"important_dates_or_amounts": ["7 Jan 2027"], '
+                            '"medicine_schedule": {"morning": ["Telma 40mg"], "afternoon": [], "night": [], "as_needed": ["Dolo 650mg"]}, '
+                            '"red_flags": ["Fake URL"], '
+                            '"safety_note": "Ask doctor", "hindi_backup": "डॉक्टर से पूछें", '
+                            '"spoken_summary": "OK", "family_whatsapp_summary": "Summary"}'
+                        )
+                    },
+                    "finish_reason": "stop",
+                }
+            ]
+        }
+        with patch.object(sc, "get_api_key", return_value="sk_test"), patch.object(
+            sc, "_post_with_retry", return_value=fake_resp
+        ):
+            res = sc.explain_document_for_grandparents("raw", "hi", "Mewari (मेवाड़ी · Experimental)")
+        self.assertEqual(res["medicine_schedule"]["morning"], ["Telma 40mg"])
+        self.assertEqual(res["medicine_schedule"]["as_needed"], ["Dolo 650mg"])
+        self.assertEqual(res["red_flags"], ["Fake URL"])
+
 
 class TestFamilyNotebook(unittest.TestCase):
     def test_days_until_annual_event_handles_today_and_wraparound(self) -> None:

@@ -24,7 +24,7 @@ import sarvam_client
 
 # Guard against stale module caches during Streamlit Cloud hot reloads
 if not hasattr(sarvam_client, "TOKEN_FACTORY_MODELS") or not hasattr(
-    sarvam_client, "build_cowork_agent_spec"
+    sarvam_client, "extract_keyterms"
 ):
     sarvam_client = importlib.reload(sarvam_client)
 
@@ -46,6 +46,7 @@ build_cowork_agent_spec = sarvam_client.build_cowork_agent_spec
 create_cloned_voice = sarvam_client.create_cloned_voice
 dictate_message = sarvam_client.dictate_message
 explain_document_for_grandparents = sarvam_client.explain_document_for_grandparents
+extract_keyterms = sarvam_client.extract_keyterms
 help_with_anything = sarvam_client.help_with_anything
 list_cloned_voices = sarvam_client.list_cloned_voices
 list_voice_agent_deployments = sarvam_client.list_voice_agent_deployments
@@ -358,10 +359,11 @@ with st.sidebar:
                 st.rerun()
 
     if lang_cfg["dialect"] == "mewari":
+        active_voice_note = st.session_state.family_voice_name or f"Bulbul ({speaker}) hi-IN"
         st.info(
-            "Mewari mode (experimental): uses Hindi translation via Mayura, "
-            "adapts wording to Mewari (Devanagari) with Sarvam 105B, and reads "
-            "aloud slowly with Bulbul hi-IN."
+            f"Mewari mode (experimental): uses Hindi translation via Mayura, "
+            f"adapts wording to Mewari (Devanagari) with few-shot examples via {model_label}, "
+            f"and reads aloud slowly with {active_voice_note}."
         )
 
     contacts: list[dict[str, str]] = st.session_state.family_contacts
@@ -665,6 +667,23 @@ st.markdown(
         border-radius: 16px;
         padding: 1rem 1.2rem;
         margin: 0.65rem 0;
+    }}
+    .gs-sched-card {{
+        background: #f8fafc;
+        color: #1e293b;
+        border: 2px solid #cbd5e1;
+        border-radius: 14px;
+        padding: 0.9rem 1rem;
+        margin: 0.35rem 0;
+        font-size: calc({sizes["body"]} - 2px);
+        line-height: 1.55;
+        height: 100%;
+    }}
+    .gs-sched-title {{
+        font-weight: 800;
+        font-size: 1.02rem;
+        color: #0f172a;
+        margin-bottom: 0.35rem;
     }}
     textarea, input {{
         font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
@@ -1262,14 +1281,32 @@ else:
     )
 
     if uploaded is not None:
-        if st.button("📖 Read Words From This Photo / PDF", width="stretch"):
+        ocr_lang_options = {
+            "English (en-IN)": "en-IN",
+            "Hindi (hi-IN)": "hi-IN",
+            "Gujarati (gu-IN)": "gu-IN",
+            "Marathi (mr-IN)": "mr-IN",
+            "Tamil (ta-IN)": "ta-IN",
+            "Telugu (te-IN)": "te-IN",
+            "Kannada (kn-IN)": "kn-IN",
+            "Bengali (bn-IN)": "bn-IN",
+            "Malayalam (ml-IN)": "ml-IN",
+            "Punjabi (pa-IN)": "pa-IN",
+            "Odia (od-IN)": "od-IN",
+        }
+        ocr_col1, ocr_col2 = st.columns([1.2, 2], vertical_alignment="bottom")
+        with ocr_col1:
+            ocr_lang_label = st.selectbox("Language printed on paper", list(ocr_lang_options.keys()), index=0)
+        with ocr_col2:
+            read_doc_clicked = st.button("📖 Read Words From This Photo / PDF", width="stretch")
+        if read_doc_clicked:
             with st.spinner("Reading your paper carefully..."):
                 try:
                     extracted = parse_document(
                         file_bytes=uploaded.getvalue(),
                         filename=uploaded.name,
                         mime_type=uploaded.type or "application/octet-stream",
-                        language="en-IN",
+                        language=ocr_lang_options[ocr_lang_label],
                         api_key=active_key or None,
                     )
                     st.session_state.doc_text = extracted
@@ -1366,14 +1403,22 @@ if st.session_state.result:
     elif not st.session_state.get("voice_notice"):
         st.info("Voice playback is unavailable right now, so please read the large-print card below.")
 
-    # Plain-language Safety Banner (no confusing decimals)
+    # Plain-language Safety Banner (with Scam Red Flags so elders learn what to spot)
+    red_flags = [str(f) for f in (res.get("red_flags") or []) if str(f).strip()]
     if safety:
         scam_pct = round(safety["scam_prob"] * 100)
         if safety["scam_prob"] >= 0.5:
+            flags_html = ""
+            if red_flags:
+                flags_html = (
+                    '<div style="margin-top:0.55rem;font-weight:600;">Warning signs found:</div>'
+                    + "".join(f'<div style="font-weight:600;">• {html.escape(rf)}</div>' for rf in red_flags)
+                )
             st.markdown(
                 f'<div class="gs-warn-banner">'
                 f'🚨 STOP! This looks like a FAKE or SCAM message ({scam_pct}% risk).<br>'
                 f'Do NOT click any link. Do NOT share your OTP or ATM PIN. Call your family first!'
+                f'{flags_html}'
                 f'</div>',
                 unsafe_allow_html=True,
             )
@@ -1392,6 +1437,12 @@ if st.session_state.result:
                 '<div class="gs-safe-banner">✅ This looks safe and normal. No scam signs found.</div>',
                 unsafe_allow_html=True,
             )
+    elif red_flags:
+        flags_html = "".join(f'<div style="font-weight:600;">• {html.escape(rf)}</div>' for rf in red_flags)
+        st.markdown(
+            f'<div class="gs-warn-banner">🚨 Warning signs spotted:{flags_html}</div>',
+            unsafe_allow_html=True,
+        )
 
     # Large-print Cream Explanation Card
     safe_doc_type = html.escape(res["doc_type"])
@@ -1409,6 +1460,36 @@ if st.session_state.result:
         """,
         unsafe_allow_html=True,
     )
+
+    # Structured Medicine Schedule Card (Morning / Afternoon / Night + Only If Needed)
+    med_sched = res.get("medicine_schedule") or {}
+    if any(med_sched.get(slot) for slot in ("morning", "afternoon", "night", "as_needed")):
+        st.markdown("**💊 Daily Medicine Routine**")
+        s_cols = st.columns(3)
+        slots = [
+            ("morning", "🌅 Morning"),
+            ("afternoon", "☀️ Afternoon"),
+            ("night", "🌙 Night"),
+        ]
+        for col, (slot_key, slot_title) in zip(s_cols, slots):
+            slot_items = med_sched.get(slot_key) or []
+            body_html = (
+                "".join(f"<div>• {html.escape(m)}</div>" for m in slot_items)
+                if slot_items
+                else '<div style="opacity:0.6;">None</div>'
+            )
+            with col:
+                st.markdown(
+                    f'<div class="gs-sched-card"><div class="gs-sched-title">{slot_title}</div>{body_html}</div>',
+                    unsafe_allow_html=True,
+                )
+        if med_sched.get("as_needed"):
+            needed_html = "".join(f"<div>• {html.escape(m)}</div>" for m in med_sched["as_needed"])
+            st.markdown(
+                f'<div class="gs-sched-card" style="margin-top:0.5rem;">'
+                f'<div class="gs-sched-title">🩹 Only If Needed</div>{needed_html}</div>',
+                unsafe_allow_html=True,
+            )
 
     if res["important_dates_or_amounts"]:
         dates_html = "".join(
@@ -1444,6 +1525,18 @@ if st.session_state.result:
         ]
         if res["important_dates_or_amounts"]:
             printable_lines += ["", "Important dates, doses & amounts:", *[f"- {d}" for d in res["important_dates_or_amounts"]]]
+        if any(med_sched.get(slot) for slot in ("morning", "afternoon", "night", "as_needed")):
+            printable_lines += ["", "Daily Medicine Routine:"]
+            for slot_key, slot_name in [
+                ("morning", "Morning"),
+                ("afternoon", "Afternoon"),
+                ("night", "Night"),
+                ("as_needed", "Only If Needed"),
+            ]:
+                if med_sched.get(slot_key):
+                    printable_lines.append(f"  {slot_name}: " + "; ".join(med_sched[slot_key]))
+        if red_flags:
+            printable_lines += ["", "Warning signs found:", *[f"- {rf}" for rf in red_flags]]
         if res.get("safety_note"):
             printable_lines += ["", f"Note: {res['safety_note']}"]
         if res.get("hindi_backup"):
@@ -1479,11 +1572,13 @@ if st.session_state.result:
         if sig != st.session_state.last_q_audio_sig:
             with st.spinner("Listening carefully..."):
                 try:
+                    doc_keyterms = extract_keyterms(st.session_state.doc_text)
                     stt = transcribe_audio(
                         audio_bytes=q_bytes,
                         filename=q_audio.name or "question.wav",
                         mime_type=q_audio.type or "audio/wav",
                         mode="codemix",
+                        keyterms=doc_keyterms,
                         api_key=active_key or None,
                     )
                     heard = (stt.get("transcript") or "").strip()
@@ -1508,6 +1603,14 @@ if st.session_state.result:
             st.warning("Please speak or type your question first.")
         else:
             try:
+                with st.spinner("Checking question safety..."):
+                    try:
+                        q_safety = assess_safety_and_urgency(
+                            f"Paper:\n{st.session_state.doc_text[:800]}\nQuestion:\n{q_text}",
+                            api_key=active_key or None,
+                        )
+                    except SarvamError:
+                        q_safety = None
                 with st.spinner(f"Finding the answer for {context_label}..."):
                     qa = answer_followup_question(
                         original_text=st.session_state.doc_text,
@@ -1517,8 +1620,9 @@ if st.session_state.result:
                         api_key=active_key or None,
                     )
                 with st.spinner("Recording voice reply..."):
+                    q_spoken = build_spoken_text(qa["answer"], q_safety, lang_cfg["code"])
                     q_wav, q_voice_notice = synthesize_audio_safe(
-                        text=qa["answer"],
+                        text=q_spoken,
                         language_code=lang_cfg["code"],
                         speaker=speaker,
                         pace=pace,
@@ -1531,6 +1635,7 @@ if st.session_state.result:
                         "hi": qa["hindi_backup"],
                         "audio": q_wav,
                         "voice_notice": q_voice_notice,
+                        "safety": q_safety,
                     }
                 )
                 st.session_state.q_draft = ""
@@ -1540,6 +1645,14 @@ if st.session_state.result:
 
     for turn in reversed(st.session_state.qa_history):
         st.markdown(f"**You asked:** {turn['q']}")
+        t_safety = turn.get("safety")
+        if t_safety and t_safety.get("scam_prob", 0.0) >= 0.5:
+            st.warning(
+                f"🚨 Caution ({round(t_safety['scam_prob'] * 100)}% scam risk): "
+                "Do not share OTP, PIN, or money before checking with family!"
+            )
+        elif t_safety and t_safety.get("urgency") == "urgent_today":
+            st.info("⏰ Important question: please also double-check with your doctor or family.")
         st.markdown(f'<div class="gs-answer-card">{html.escape(turn["a"])}</div>', unsafe_allow_html=True)
         if turn.get("voice_notice"):
             st.caption(f"Note: {turn['voice_notice']}")
