@@ -202,7 +202,20 @@ with st.sidebar:
         help="Get your key from https://indus.sarvam.ai/key-management",
     )
     active_key = api_key_input.strip() or (env_key if has_env_key else "")
-    st.caption("✅ Ready to use" if active_key else "⚠️ Ask family to add the API key above or in Secrets/.env")
+    if active_key:
+        st.markdown(
+            '<div style="background:#dcfce7;color:#166534;border:1.5px solid #22c55e;'
+            'border-radius:10px;padding:0.42rem 0.7rem;font-weight:700;font-size:0.95rem;'
+            'margin-top:0.2rem;">✅ Ready to use</div>',
+            unsafe_allow_html=True,
+        )
+    else:
+        st.markdown(
+            '<div style="background:#fef3c7;color:#92400e;border:1.5px solid #f59e0b;'
+            'border-radius:10px;padding:0.42rem 0.7rem;font-weight:700;font-size:0.95rem;'
+            'margin-top:0.2rem;">⚠️ Ask family to add the API key above or in Secrets/.env</div>',
+            unsafe_allow_html=True,
+        )
 
     st.divider()
     language_label = st.session_state.language_label
@@ -231,61 +244,61 @@ with st.sidebar:
     )
 
     st.divider()
-    st.markdown("**🎙️ Family Voice (Content Studio)**")
-    st.caption("Clone a child or grandchild's voice once so elders hear familiar comfort.")
-    voice_name_in = st.text_input("Family member name", placeholder="e.g., Anusha")
-    voice_clip = st.audio_input("Record 10 to 15 sec sample", key="clone_voice_mic")
-    if st.button("✨ Save Family Voice", width="stretch"):
-        if not active_key:
-            st.warning("Add your Sarvam API key first.")
-        elif not voice_name_in.strip():
-            st.warning("Enter a family member name.")
-        elif voice_clip is None:
-            st.warning("Record a short 10 to 15 second clip first.")
-        else:
-            with st.spinner("Creating family voice..."):
+    with st.expander("🎙️ Family Voice (Content Studio)"):
+        st.caption("Clone a child or grandchild's voice once so elders hear familiar comfort.")
+        voice_name_in = st.text_input("Family member name", placeholder="e.g., Anusha")
+        voice_clip = st.audio_input("Record 10 to 15 sec sample", key="clone_voice_mic")
+        if st.button("✨ Save Family Voice", width="stretch"):
+            if not active_key:
+                st.warning("Add your Sarvam API key first.")
+            elif not voice_name_in.strip():
+                st.warning("Enter a family member name.")
+            elif voice_clip is None:
+                st.warning("Record a short 10 to 15 second clip first.")
+            else:
+                with st.spinner("Creating family voice..."):
+                    try:
+                        created = create_cloned_voice(
+                            audio_bytes=voice_clip.getvalue(),
+                            name=voice_name_in.strip(),
+                            language_code=lang_cfg["code"],
+                            filename=voice_clip.name or "family_voice.wav",
+                            mime_type=voice_clip.type or "audio/wav",
+                            api_key=active_key,
+                        )
+                        st.session_state.family_voice_id = created["voice_id"]
+                        st.session_state.family_voice_name = created["name"]
+                        st.session_state.saved_voices.append(created)
+                        st.success(f"Saved voice: {created['name']}!")
+                    except SarvamError as exc:
+                        st.error(str(exc))
+
+        if st.button("🔄 Load Saved Voices", width="stretch"):
+            if not active_key:
+                st.warning("Add your Sarvam API key first.")
+            else:
                 try:
-                    created = create_cloned_voice(
-                        audio_bytes=voice_clip.getvalue(),
-                        name=voice_name_in.strip(),
-                        language_code=lang_cfg["code"],
-                        filename=voice_clip.name or "family_voice.wav",
-                        mime_type=voice_clip.type or "audio/wav",
-                        api_key=active_key,
-                    )
-                    st.session_state.family_voice_id = created["voice_id"]
-                    st.session_state.family_voice_name = created["name"]
-                    st.session_state.saved_voices.append(created)
-                    st.success(f"Saved voice: {created['name']}!")
+                    st.session_state.saved_voices = list_cloned_voices(api_key=active_key)
+                    if not st.session_state.saved_voices:
+                        st.info("No saved family voices yet.")
                 except SarvamError as exc:
                     st.error(str(exc))
 
-    if st.button("🔄 Load Saved Voices", width="stretch"):
-        if not active_key:
-            st.warning("Add your Sarvam API key first.")
-        else:
-            try:
-                st.session_state.saved_voices = list_cloned_voices(api_key=active_key)
-                if not st.session_state.saved_voices:
-                    st.info("No saved family voices yet.")
-            except SarvamError as exc:
-                st.error(str(exc))
-
-    if st.session_state.saved_voices:
-        voice_options = {"Default Bulbul voice": ""}
-        for v in st.session_state.saved_voices:
-            voice_options[f"{v['name']} (Family)"] = v["voice_id"]
-        chosen_voice_label = st.selectbox("Active playback voice", list(voice_options.keys()))
-        st.session_state.family_voice_id = voice_options[chosen_voice_label]
-        st.session_state.family_voice_name = (
-            chosen_voice_label if st.session_state.family_voice_id else ""
-        )
-    elif st.session_state.family_voice_id:
-        st.caption(f"Active: **{st.session_state.family_voice_name}**")
-        if st.button("Use default Bulbul voice", width="stretch"):
-            st.session_state.family_voice_id = ""
-            st.session_state.family_voice_name = ""
-            st.rerun()
+        if st.session_state.saved_voices:
+            voice_options = {"Default Bulbul voice": ""}
+            for v in st.session_state.saved_voices:
+                voice_options[f"{v['name']} (Family)"] = v["voice_id"]
+            chosen_voice_label = st.selectbox("Active playback voice", list(voice_options.keys()))
+            st.session_state.family_voice_id = voice_options[chosen_voice_label]
+            st.session_state.family_voice_name = (
+                chosen_voice_label if st.session_state.family_voice_id else ""
+            )
+        elif st.session_state.family_voice_id:
+            st.caption(f"Active: **{st.session_state.family_voice_name}**")
+            if st.button("Use default Bulbul voice", width="stretch"):
+                st.session_state.family_voice_id = ""
+                st.session_state.family_voice_name = ""
+                st.rerun()
 
     if lang_cfg["dialect"] == "mewari":
         st.info(
@@ -294,33 +307,32 @@ with st.sidebar:
             "aloud slowly with Bulbul hi-IN."
         )
 
-    st.divider()
-    st.markdown("**👨‍👩‍👧 Trusted Family Contacts**")
-    st.caption("Saved only on this device (never uploaded to GitHub).")
     contacts: list[dict[str, str]] = st.session_state.family_contacts
-    if contacts:
-        for i, contact in enumerate(list(contacts)):
-            c_name, c_del = st.columns([3, 1])
-            with c_name:
-                st.write(f"**{contact['name']}** ({contact['phone']})")
-            with c_del:
-                if st.button("✖", key=f"del_contact_{i}", help=f"Remove {contact['name']}"):
-                    contacts.pop(i)
-                    save_contacts(contacts)
-                    st.rerun()
+    with st.expander("👨‍👩‍👧 Trusted Family Contacts"):
+        st.caption("Saved only on this device (never uploaded to GitHub).")
+        if contacts:
+            for i, contact in enumerate(list(contacts)):
+                c_name, c_del = st.columns([3, 1])
+                with c_name:
+                    st.write(f"**{contact['name']}** ({contact['phone']})")
+                with c_del:
+                    if st.button("✖", key=f"del_contact_{i}", help=f"Remove {contact['name']}"):
+                        contacts.pop(i)
+                        save_contacts(contacts)
+                        st.rerun()
 
-    if len(contacts) < 4:
-        with st.form("add_contact_form", clear_on_submit=True):
-            new_name = st.text_input("Name", placeholder="e.g., Anusha")
-            new_phone = st.text_input("Phone", placeholder="e.g., 9876543210")
-            if st.form_submit_button("Save Contact", width="stretch"):
-                if new_name.strip() and len(re.sub(r"\D", "", new_phone)) >= 10:
-                    contacts.append({"name": new_name.strip(), "phone": new_phone.strip()})
-                    save_contacts(contacts)
-                    st.success(f"Saved {new_name.strip()}!")
-                    st.rerun()
-                else:
-                    st.warning("Enter a name and a valid phone number.")
+        if len(contacts) < 4:
+            with st.form("add_contact_form", clear_on_submit=True):
+                new_name = st.text_input("Name", placeholder="e.g., Anusha")
+                new_phone = st.text_input("Phone", placeholder="e.g., 9876543210")
+                if st.form_submit_button("Save Contact", width="stretch"):
+                    if new_name.strip() and len(re.sub(r"\D", "", new_phone)) >= 10:
+                        contacts.append({"name": new_name.strip(), "phone": new_phone.strip()})
+                        save_contacts(contacts)
+                        st.success(f"Saved {new_name.strip()}!")
+                        st.rerun()
+                    else:
+                        st.warning("Enter a name and a valid phone number.")
 
     st.divider()
     with st.expander("☎️ Voice Agent (Samvaad)"):
@@ -380,7 +392,7 @@ st.markdown(
     }}
     .block-container {{
         max-width: 780px;
-        padding-top: 1.5rem;
+        padding-top: 3.2rem !important;
         padding-bottom: 3rem;
     }}
     .gs-hero {{
@@ -388,7 +400,8 @@ st.markdown(
         padding: 1.7rem 1.9rem;
         border-radius: 22px;
         color: #fffaf0;
-        margin-bottom: 1.35rem;
+        margin-top: 0.5rem;
+        margin-bottom: 1.25rem;
         box-shadow: 0 8px 24px rgba(92, 36, 20, 0.20);
     }}
     .gs-hero h1 {{
@@ -561,6 +574,12 @@ st.markdown(
     textarea, input {{
         font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
         font-size: 1.08rem !important;
+        background-color: #ffffff !important;
+        color: #231914 !important;
+        border-color: #d6c7b2 !important;
+    }}
+    [data-testid="stSidebar"] small, [data-testid="stCaptionContainer"] {{
+        color: #574337 !important;
     }}
     </style>
     <div class="gs-hero">
@@ -637,7 +656,7 @@ def synthesize_audio_safe(
 # Step 1: Choose a sample paper, upload one, OR tap Other Help for anything else
 st.markdown('<div class="gs-step">1. How can I help you today?</div>', unsafe_allow_html=True)
 st.markdown(
-    '<div class="gs-hint">Tap a sample paper below, or tap <strong>Other Help</strong> to ask about anything at all.</div>',
+    '<div class="gs-hint">Tap a sample paper, <strong>Other Help</strong> for everyday doubts, or <strong>Voice Letter</strong> to message family.</div>',
     unsafe_allow_html=True,
 )
 
