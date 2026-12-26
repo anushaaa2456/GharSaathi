@@ -2,7 +2,7 @@
 
 [![Live Demo](https://img.shields.io/badge/Live%20Demo-gharsaathi.streamlit.app-b45309?style=for-the-badge)](https://gharsaathi.streamlit.app/)
 [![Hackathon](https://img.shields.io/badge/Sarvam%20Year--End%20Hackathon-Track%206%20%7C%20Call%20Family%20More-5c2414?style=for-the-badge)](https://www.sarvam.ai/year-end-hackathon)
-[![Sarvam Products](https://img.shields.io/badge/Sarvam%20AI%20Products-9%20of%2011%20Integrated-d97706?style=for-the-badge)](https://docs.sarvam.ai/)
+[![Sarvam Products](https://img.shields.io/badge/Sarvam%20AI%20Products-11%20of%2011%20Integrated-d97706?style=for-the-badge)](https://docs.sarvam.ai/)
 
 > **Snap any confusing English prescription, electricity bill, or bank message, ask for help with anything, or send a clean voice letter home. Hear warm explanations in Mewari or 11 other languages, optionally in a family member's own cloned voice, catch scams instantly, and reach family in one tap.**
 
@@ -12,7 +12,7 @@
 ## Why I Built This
 My grandparents speak **Mewari**, while almost every medical prescription, electricity bill, lab report, and pension SMS arrives in tiny English print. **GharSaathi** turns confusing papers and everyday doubts into calm, large-print, spoken explanations, flags suspicious scam messages in plain language, turns rambling voice updates into clean WhatsApp letters, and lets elders **call or WhatsApp trusted family members in one tap**.
 
-## Architecture (9 of 11 Sarvam AI Products)
+## Architecture (All 11 Sarvam AI Products)
 
 ```mermaid
 flowchart TD
@@ -29,10 +29,12 @@ flowchart TD
     L["Voice Letter to Family"] --> M["Dictate v1 (Clean + Punctuate)"]
     M --> E
     H --> N["One-Tap Call & WhatsApp Family"]
+    H --> O["Voice Agents (Samvaad API + Phone Blueprint)"]
+    H --> P["Cowork (Exportable Daily Reminder Agent Spec)"]
 ```
 
-## All 9 Sarvam AI Products Used
-| Product | Role in GharSaathi | Endpoint |
+## All 11 Sarvam AI Products Used
+| Product | Role in GharSaathi | Integration |
 |---|---|---|
 | **Document AI (`Sarvam Vision`)** | Extracts text from uploaded PDFs or photos of prescriptions, bills & letters | `POST /doc-ai/v1/job/parse` |
 | **Sarvam Prism (`sarvam-prism`)** | Calibrated scam/phishing risk, urgency level & family-alert probability shield | `POST /v2/systemone` |
@@ -43,8 +45,10 @@ flowchart TD
 | **Dictate (`dictate-v1`)** | Turns spoken **Voice Letters to Family** into clean, punctuated text without filler words | `POST /v2/dictate` |
 | **Bulbul (`bulbul:v3`)** | Slow (`pace=0.85`), warm text-to-speech playback (default & fallback voice) | `POST /text-to-speech` |
 | **Content Studio (Voice Cloning)** | Clones a child/grandchild's voice from a 10 to 15s clip so papers sound familiar | `POST /voices/create` & `/voices/clone` |
+| **Voice Agents (Samvaad)** | App-authoring deployments check + ready phone-call companion prompt blueprint | `GET /api/app-authoring/v1/.../deployments` + `integrations/voice_agent_prompt.md` |
+| **Cowork (Indus Workspace)** | Generates a downloadable daily medicine/bill reminder agent spec & skill (no-code workspace) | `build_cowork_agent_spec()` + `integrations/cowork_skill.md` |
 
-*(Future roadmap items from the remaining 2 platform tools: **Voice Agents** for direct phone-call access without opening a browser, and **Cowork** for automated bill/medicine reminder workflows.)*
+*(Transparency note: 9 products run as direct live API calls from GharSaathi; `Voice Agents` uses the Samvaad workspace deployments API plus a ready prompt blueprint, and `Cowork` is a no-code workspace on `indus.sarvam.ai/indus` so GharSaathi exports a ready-to-import agent JSON spec & skill.)*
 
 ## Real-World Engineering Notes
 - **Honest Mewari Support:** Sarvam's Translate, STT, and TTS APIs currently cover English + India's 22 scheduled languages without a native `mewari` code. GharSaathi bridges that transparently by translating to Hindi via **Mayura**, adapting into warm Udaipur/Chittorgarh-style **Mewari (Devanagari)** via **Sarvam 105B** (or **Token Factory** models) while preserving every number/date/dosage, reading it slowly via **Bulbul `hi-IN`** (or a cloned family voice), and offering a **simple Hindi backup** toggle.

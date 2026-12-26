@@ -113,6 +113,17 @@ class TestSarvamClientHelpers(unittest.TestCase):
         r_raw = FakeResponse({"Content-Type": "audio/wav"}, content=raw_wav)
         self.assertEqual(sc._extract_cloned_audio_bytes(r_raw), raw_wav)
 
+    def test_build_cowork_agent_spec_contains_expected_fields(self) -> None:
+        spec = sc.build_cowork_agent_spec(
+            language_label="Mewari (मेवाड़ी · Experimental)",
+            contacts=[{"name": "Anusha", "phone": "9876543210"}],
+            last_summary="Electricity bill Rs. 1,420 due 05 Jan 2027.",
+        )
+        self.assertEqual(spec["name"], "GharSaathi Daily Family Helper")
+        self.assertIn("Anusha (9876543210)", spec["trusted_family_contacts"])
+        self.assertIn("1,420", spec["latest_document_note"])
+        self.assertGreaterEqual(len(spec["skills"]), 3)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -6,6 +6,7 @@ Track 6: Call Family More | Sarvam Year-End Hackathon 2026
 from __future__ import annotations
 
 import html
+import importlib
 import json
 import os
 import re
@@ -16,24 +17,32 @@ from urllib.parse import quote
 import streamlit as st
 from dotenv import load_dotenv
 
-from sarvam_client import (
-    LANGUAGES,
-    TOKEN_FACTORY_MODELS,
-    TTS_SPEAKERS,
-    SarvamError,
-    answer_followup_question,
-    assess_safety_and_urgency,
-    create_cloned_voice,
-    dictate_message,
-    explain_document_for_grandparents,
-    help_with_anything,
-    list_cloned_voices,
-    parse_document,
-    synthesize_speech,
-    synthesize_with_cloned_voice,
-    transcribe_audio,
-    translate_text,
-)
+import sarvam_client
+
+# Guard against stale module caches during Streamlit Cloud hot reloads
+if not hasattr(sarvam_client, "TOKEN_FACTORY_MODELS") or not hasattr(
+    sarvam_client, "build_cowork_agent_spec"
+):
+    sarvam_client = importlib.reload(sarvam_client)
+
+LANGUAGES = sarvam_client.LANGUAGES
+TOKEN_FACTORY_MODELS = sarvam_client.TOKEN_FACTORY_MODELS
+TTS_SPEAKERS = sarvam_client.TTS_SPEAKERS
+SarvamError = sarvam_client.SarvamError
+answer_followup_question = sarvam_client.answer_followup_question
+assess_safety_and_urgency = sarvam_client.assess_safety_and_urgency
+build_cowork_agent_spec = sarvam_client.build_cowork_agent_spec
+create_cloned_voice = sarvam_client.create_cloned_voice
+dictate_message = sarvam_client.dictate_message
+explain_document_for_grandparents = sarvam_client.explain_document_for_grandparents
+help_with_anything = sarvam_client.help_with_anything
+list_cloned_voices = sarvam_client.list_cloned_voices
+list_voice_agent_deployments = sarvam_client.list_voice_agent_deployments
+parse_document = sarvam_client.parse_document
+synthesize_speech = sarvam_client.synthesize_speech
+synthesize_with_cloned_voice = sarvam_client.synthesize_with_cloned_voice
+transcribe_audio = sarvam_client.transcribe_audio
+translate_text = sarvam_client.translate_text
 
 load_dotenv()
 
@@ -314,9 +323,47 @@ with st.sidebar:
                     st.warning("Enter a name and a valid phone number.")
 
     st.divider()
+    with st.expander("☎️ Voice Agent (Samvaad)"):
+        st.caption("Connect your Sarvam Samvaad workspace to view deployed phone-call agents.")
+        org_id_in = st.text_input("Org ID", value=os.getenv("SARVAM_ORG_ID", ""), placeholder="org_...")
+        ws_id_in = st.text_input("Workspace ID", value=os.getenv("SARVAM_WORKSPACE_ID", ""), placeholder="ws_...")
+        if st.button("Check Deployed Voice Agents", width="stretch"):
+            try:
+                agents = list_voice_agent_deployments(org_id_in, ws_id_in, api_key=active_key or None)
+                if agents:
+                    st.success(f"Found {len(agents)} deployment(s)!")
+                    for agent in agents[:5]:
+                        st.write(f"- {agent.get('name') or agent.get('id') or agent}")
+                else:
+                    st.info("No Voice Agent deployments found in this workspace yet.")
+            except SarvamError as exc:
+                st.error(str(exc))
+        st.caption("Ready phone-agent prompt: `integrations/voice_agent_prompt.md`.")
+
+    with st.expander("🤝 Daily Reminder Agent (Cowork)"):
+        st.caption("Export a personalized agent spec for Sarvam Cowork (`indus.sarvam.ai/indus`).")
+        last_note = ""
+        if st.session_state.get("result"):
+            last_note = st.session_state.result.get("family_whatsapp_summary", "")
+        cowork_spec = build_cowork_agent_spec(
+            language_label=language_label,
+            contacts=contacts,
+            last_summary=last_note,
+        )
+        st.download_button(
+            "📥 Export Cowork Agent Spec",
+            data=json.dumps(cowork_spec, ensure_ascii=False, indent=2),
+            file_name="gharsaathi_cowork_agent.json",
+            mime="application/json",
+            width="stretch",
+        )
+        st.caption("Skill guide: `integrations/cowork_skill.md`.")
+
+    st.divider()
     st.caption(
-        "Powered by Sarvam AI (9 of 11): Document AI, Sarvam Prism, Mayura Translate, "
-        "Sarvam 105B, Token Factory, Saaras v4, Dictate v1, Bulbul v3, and Content Studio."
+        "Powered by Sarvam AI (11 of 11): Document AI, Sarvam Prism, Mayura Translate, "
+        "Sarvam 105B, Token Factory, Saaras v4, Dictate v1, Bulbul v3, Content Studio, "
+        "Voice Agents (Samvaad), and Cowork."
     )
 
 sizes = TEXT_SIZES[text_size_label]

@@ -1,15 +1,17 @@
 """REST client for Sarvam AI APIs used by GharSaathi.
 
-Sarvam products used (9 of 11!):
-1. Document AI (Sarvam Vision) - Parse PDFs / photos of prescriptions, bills, letters
-2. Sarvam Prism (Decisions)    - Scam / phishing, urgency & family-alert shield with probabilities
-3. Mayura (mayura:v1)          - Translate parsed English text into Indian languages
-4. Sarvam 105B (sarvam-105b)   - Simplify jargon + Mewari dialect adaptation + Q&A + family summary
-5. Token Factory               - Open-weight LLMs (Gemma 4 31B, Qwen 3.8 27B) via /v2/chat/completions
-6. Saaras (saaras:v4)          - Speech-to-Text for grandparent voice questions
-7. Dictate (dictate-v1)        - Clean, punctuated Voice Letters to family (removes fillers)
-8. Bulbul (bulbul:v3)          - Slow, warm Text-to-Speech read-aloud for grandparents
-9. Content Studio (Voice Clone)- Instant cloned family voice via /voices/create & /voices/clone
+Sarvam ecosystem integration (11 of 11 products):
+1. Document AI (Sarvam Vision)  - Parse PDFs / photos of prescriptions, bills, letters
+2. Sarvam Prism (Decisions)     - Scam / phishing, urgency & family-alert shield with probabilities
+3. Mayura (mayura:v1)           - Translate parsed English text into Indian languages
+4. Sarvam 105B (sarvam-105b)    - Simplify jargon + Mewari dialect adaptation + Q&A + family summary
+5. Token Factory                - Open-weight LLMs (Gemma 4 31B, Qwen 3.8 27B) via /v2/chat/completions
+6. Saaras (saaras:v4)           - Speech-to-Text for grandparent voice questions
+7. Dictate (dictate-v1)         - Clean, punctuated Voice Letters to family (removes fillers)
+8. Bulbul (bulbul:v3)           - Slow, warm Text-to-Speech read-aloud for grandparents
+9. Content Studio (Voice Clone) - Instant cloned family voice via /voices/create & /voices/clone
+10. Voice Agents (Samvaad)      - App-authoring deployments API + ready phone-agent blueprint
+11. Cowork (Indus Workspace)    - Exportable daily medicine/bill reminder agent spec & skill
 """
 
 from __future__ import annotations
@@ -871,3 +873,72 @@ def synthesize_with_cloned_voice(
     )
     _raise_for_api_error(response, "Content Studio Voice Clone")
     return _extract_cloned_audio_bytes(response)
+
+
+# ---------------------------------------------------------------------------
+# 9. Voice Agents (Samvaad): App-Authoring Deployments API
+# ---------------------------------------------------------------------------
+APPS_BASE_URL = "https://apps.sarvam.ai/api/app-authoring"
+
+
+def list_voice_agent_deployments(
+    org_id: str,
+    workspace_id: str,
+    api_key: str | None = None,
+) -> list[dict[str, Any]]:
+    """List deployed Samvaad Voice Agents for a Sarvam org & workspace."""
+    key = get_api_key(api_key)
+    clean_org = org_id.strip()
+    clean_ws = workspace_id.strip()
+    if not clean_org or not clean_ws:
+        raise SarvamError("Enter both Org ID and Workspace ID to check Voice Agent deployments.")
+
+    url = f"{APPS_BASE_URL}/v1/orgs/{clean_org}/workspaces/{clean_ws}/deployments"
+    response = requests.get(
+        url,
+        headers={"X-API-Key": key},
+        timeout=30,
+    )
+    _raise_for_api_error(response, "Voice Agents Deployments")
+    payload = response.json()
+    if isinstance(payload, list):
+        return payload
+    for field in ("deployments", "data", "items"):
+        value = payload.get(field)
+        if isinstance(value, list):
+            return value
+    return []
+
+
+# ---------------------------------------------------------------------------
+# 10. Cowork (Indus Agentic Workspace): Exportable Agent Spec Builder
+# ---------------------------------------------------------------------------
+def build_cowork_agent_spec(
+    language_label: str = "Mewari (मेवाड़ी · Experimental)",
+    contacts: list[dict[str, str]] | None = None,
+    last_summary: str = "",
+) -> dict[str, Any]:
+    """Generate a ready-to-configure Sarvam Cowork agent spec for daily elder care."""
+    family_lines = [
+        f"{c['name']} ({c['phone']})" for c in (contacts or []) if c.get("name") and c.get("phone")
+    ]
+    return {
+        "name": "GharSaathi Daily Family Helper",
+        "workspace": "https://indus.sarvam.ai/indus",
+        "language": language_label,
+        "schedule": "Daily at 08:30 AM IST and 07:30 PM IST",
+        "instructions": (
+            f"You are GharSaathi, a kind family reminder helper speaking in {language_label}. "
+            "Check upcoming bill due dates, doctor follow-up visits, and medicine schedules from "
+            "the attached knowledge base. Send short, reassuring reminders. Never diagnose "
+            "conditions or request OTP/PIN/passwords. If any message mentions account blocking, "
+            "expired KYC, or urgent money transfer, flag it immediately for the family."
+        ),
+        "trusted_family_contacts": family_lines or ["Add family name & phone inside GharSaathi"],
+        "latest_document_note": last_summary.strip() or "No document scanned yet.",
+        "skills": [
+            "Daily gentle medicine & follow-up check-in",
+            "Electricity bill & pension Life Certificate deadline reminder",
+            "Scam SMS sanity-check checklist for elders",
+        ],
+    }
