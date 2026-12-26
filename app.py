@@ -11,6 +11,7 @@ import importlib
 import json
 import os
 import re
+import time
 from datetime import date
 from pathlib import Path
 from typing import Any
@@ -190,6 +191,7 @@ def init_state() -> None:
     st.session_state.setdefault("family_events", [])
     st.session_state.setdefault("wish_result", None)
     st.session_state.setdefault("wish_audio", None)
+    st.session_state.setdefault("model_compare", None)
 
 
 def reset_all() -> None:
@@ -209,6 +211,7 @@ def reset_all() -> None:
     st.session_state.q_draft = ""
     st.session_state.wish_result = None
     st.session_state.wish_audio = None
+    st.session_state.model_compare = None
 
 
 def get_configured_secret(name: str, placeholder: str = "") -> str:
@@ -1535,6 +1538,69 @@ if st.session_state.result:
             st.write(res["hindi_backup"])
         st.markdown("**English note sent on WhatsApp:**")
         st.write(wa_text)
+
+    with st.expander("🧪 Compare Sarvam 105B vs Gemma 4 31B (Token Factory)"):
+        st.caption(
+            "See which model explains this paper most naturally in your chosen language "
+            "(runs only when you click Compare)."
+        )
+        if st.button("⚖️ Compare Both Models Now", key="btn_compare_models", width="stretch"):
+            compare_out: dict[str, dict[str, Any]] = {}
+            for cmp_label in ("Sarvam 105B (Default)", "Gemma 4 31B (Token Factory)"):
+                with st.spinner(f"Asking {cmp_label}..."):
+                    t0 = time.monotonic()
+                    try:
+                        if st.session_state.mode == "other":
+                            cmp_res = help_with_anything(
+                                user_request=st.session_state.doc_text,
+                                language_label=language_label,
+                                model_label=cmp_label,
+                                api_key=active_key or None,
+                            )
+                        else:
+                            cmp_res = explain_document_for_grandparents(
+                                original_text=st.session_state.doc_text,
+                                translated_text=st.session_state.translated_text or st.session_state.doc_text,
+                                language_label=language_label,
+                                model_label=cmp_label,
+                                api_key=active_key or None,
+                            )
+                        compare_out[cmp_label] = {
+                            "ok": True,
+                            "elapsed": round(time.monotonic() - t0, 1),
+                            "data": cmp_res,
+                        }
+                    except SarvamError as exc:
+                        compare_out[cmp_label] = {
+                            "ok": False,
+                            "elapsed": round(time.monotonic() - t0, 1),
+                            "error": str(exc),
+                        }
+            st.session_state.model_compare = compare_out
+
+        if st.session_state.get("model_compare"):
+            left_col, right_col = st.columns(2)
+            for col, cmp_label in zip(
+                (left_col, right_col),
+                ("Sarvam 105B (Default)", "Gemma 4 31B (Token Factory)"),
+            ):
+                entry = st.session_state.model_compare.get(cmp_label) or {}
+                with col:
+                    if entry.get("ok"):
+                        cdata = entry["data"]
+                        pts_html = "".join(
+                            f'<div class="gs-point" style="font-size:0.98rem;">• {html.escape(p)}</div>'
+                            for p in cdata["simple_points"][:3]
+                        )
+                        st.markdown(
+                            f'<div class="gs-cream-card" style="padding:1rem 1.1rem;">'
+                            f'<span class="gs-badge">{html.escape(cmp_label)} · {entry["elapsed"]}s</span>'
+                            f'<div class="gs-headline" style="font-size:1.18rem;">{html.escape(cdata["headline"])}</div>'
+                            f'{pts_html}</div>',
+                            unsafe_allow_html=True,
+                        )
+                    elif entry:
+                        st.error(f"{cmp_label} ({entry.get('elapsed', 0)}s): {entry.get('error')}")
 
     # Step 3: Ask a question in their own voice
     st.divider()
