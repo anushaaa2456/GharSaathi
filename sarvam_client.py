@@ -455,6 +455,35 @@ def assess_safety_and_urgency(
 # ---------------------------------------------------------------------------
 # 3. Mayura Translation (mayura:v1)
 # ---------------------------------------------------------------------------
+_SCRIPT_RANGES: dict[str, tuple[str, str]] = {
+    "hi-IN": ("\u0900", "\u097F"),  # Devanagari
+    "bn-IN": ("\u0980", "\u09FF"),  # Bengali
+    "pa-IN": ("\u0A00", "\u0A7F"),  # Gurmukhi
+    "gu-IN": ("\u0A80", "\u0AFF"),  # Gujarati
+    "od-IN": ("\u0B00", "\u0B7F"),  # Odia
+    "ta-IN": ("\u0B80", "\u0BFF"),  # Tamil
+    "te-IN": ("\u0C00", "\u0C7F"),  # Telugu
+    "kn-IN": ("\u0C80", "\u0CFF"),  # Kannada
+    "ml-IN": ("\u0D00", "\u0D7F"),  # Malayalam
+}
+
+
+def _is_already_target_language(text: str, source_code: str, target_code: str) -> bool:
+    """Return True when translation via Mayura would be redundant."""
+    if target_code == "en-IN" and source_code == "auto":
+        return True
+    if source_code != "auto" and source_code == target_code:
+        return True
+    script_range = _SCRIPT_RANGES.get(target_code)
+    if script_range and source_code == "auto":
+        low, high = script_range
+        target_chars = sum(1 for ch in text if low <= ch <= high)
+        latin_chars = sum(1 for ch in text if ch.isascii() and ch.isalpha())
+        if target_chars >= 15 and target_chars > latin_chars * 2:
+            return True
+    return False
+
+
 def translate_text(
     text: str,
     target_language_code: str = "hi-IN",
@@ -466,14 +495,8 @@ def translate_text(
     cleaned = expand_common_abbreviations(text.strip())
     if not cleaned:
         return ""
-    if target_language_code == "en-IN":
+    if _is_already_target_language(cleaned, source_language_code, target_language_code):
         return cleaned
-    # Skip redundant API call when text is already largely in Devanagari for hi-IN
-    if target_language_code == "hi-IN" and source_language_code == "auto":
-        devanagari_chars = sum(1 for ch in cleaned if "\u0900" <= ch <= "\u097F")
-        latin_chars = sum(1 for ch in cleaned if ch.isascii() and ch.isalpha())
-        if devanagari_chars >= 15 and devanagari_chars > latin_chars * 2:
-            return cleaned
 
     pieces = chunk_text(cleaned, max_chars=950, max_total=2800)
 

@@ -195,6 +195,18 @@ class TestSarvamClientHelpers(unittest.TestCase):
         self.assertEqual(out, hi)
         mock_post.assert_not_called()
 
+    def test_translate_text_skips_api_for_matching_source_and_tamil_script(self) -> None:
+        ta = "இந்த மாத்திரையை தினமும் காலை உணவுக்குப் பிறகு எடுக்கவும்."
+        with patch.object(sc, "get_api_key", return_value="sk_test"), patch.object(
+            sc, "_post_with_retry"
+        ) as mock_post:
+            self.assertEqual(sc.translate_text(ta, target_language_code="ta-IN", source_language_code="auto"), ta)
+            self.assertEqual(
+                sc.translate_text("Hello world", target_language_code="gu-IN", source_language_code="gu-IN"),
+                "Hello world",
+            )
+        mock_post.assert_not_called()
+
     def test_explain_document_returns_medicine_schedule_and_red_flags(self) -> None:
         fake_resp = MagicMock(status_code=200, ok=True)
         fake_resp.json.return_value = {
