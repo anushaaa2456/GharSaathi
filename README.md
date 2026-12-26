@@ -92,14 +92,6 @@ python test_sarvam.py
 streamlit run app.py
 ```
 
-## Deploy Free on Streamlit Community Cloud
-1. Sign in at [share.streamlit.io](https://share.streamlit.io) with GitHub.
-2. Click **Create app**, pick repository **`anushaaa2456/GharSaathi`**, branch **`main`**, main file **`app.py`**.
-3. Open **Advanced settings > Secrets** and paste:
-   ```toml
-   SARVAM_API_KEY = "your_sarvam_api_key_here"
-   ```
-4. Click **Deploy**.
 
 ## Project Structure
 - `app.py`: Streamlit UI flow, mode routing (Paper, Other Help, Voice Letter, Birthdays & Calls), side-by-side Token Factory comparison, and always-visible Call/WhatsApp Family
