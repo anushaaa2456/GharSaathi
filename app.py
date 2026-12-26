@@ -671,6 +671,7 @@ for col, (label, text) in zip(row1 + row2, sample_items):
             st.session_state.result = None
             st.session_state.safety = None
             st.session_state.summary_audio = None
+            st.session_state.letter_result = None
             st.session_state.qa_history = []
             st.session_state.q_draft = ""
             st.rerun()
@@ -786,9 +787,24 @@ if st.session_state.mode == "letter":
 elif st.session_state.mode == "other":
     st.markdown('<div class="gs-step">2. Speak or type what you need help with</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="gs-hint">Examples: "How do I send a photo on WhatsApp?", "Someone called asking for my OTP", "Write a birthday message for my grandson".</div>',
+        '<div class="gs-hint">Tap a quick idea below, speak into the mic, or type anything at all.</div>',
         unsafe_allow_html=True,
     )
+
+    quick_helps = [
+        ("📱 WhatsApp Photo", "How do I send a photo to my family on WhatsApp?"),
+        ("🛡️ OTP Scam Call", "Someone just called claiming to be from my bank and asked for my OTP. What should I do?"),
+        ("🎂 Birthday Wish", "Please write a warm birthday wish for my grandson."),
+    ]
+    qh_cols = st.columns(3)
+    for col, (qh_label, qh_prompt) in zip(qh_cols, quick_helps):
+        with col:
+            if st.button(qh_label, key=f"qh_{qh_label}", width="stretch"):
+                st.session_state.other_help_text = qh_prompt
+                st.session_state.result = None
+                st.session_state.safety = None
+                st.session_state.summary_audio = None
+                st.rerun()
 
     other_audio = st.audio_input("Tap to speak what you need", key="other_help_mic")
     if other_audio is not None:
