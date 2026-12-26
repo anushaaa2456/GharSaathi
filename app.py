@@ -32,6 +32,7 @@ CALL_CADENCES = family_notebook.CALL_CADENCES
 EVENT_TYPES = family_notebook.EVENT_TYPES
 MONTH_NAMES = family_notebook.MONTH_NAMES
 build_ics_calendar = family_notebook.build_ics_calendar
+build_printable_summary_html = family_notebook.build_printable_summary_html
 call_reminder_status = family_notebook.call_reminder_status
 days_until_annual_event = family_notebook.days_until_annual_event
 upcoming_highlights = family_notebook.upcoming_highlights
@@ -1508,45 +1509,23 @@ if st.session_state.result:
             unsafe_allow_html=True,
         )
 
-    # One-tap WhatsApp family share button + Saveable summary card
+    # One-tap WhatsApp family share button + large-print printable HTML card
     wa_text = res.get("family_whatsapp_summary") or res.get("headline", "")
     wa_url = f"https://wa.me/?text={quote(wa_text)}"
     save_col, wa_col_top = st.columns(2)
     with wa_col_top:
         st.link_button("📲 Send to Family (WhatsApp)", wa_url, width="stretch")
     with save_col:
-        printable_lines = [
-            f"GharSaathi Summary ({res['doc_type']})",
-            f"Language: {language_label}",
-            "",
-            res["headline"],
-            "",
-            *[f"- {p}" for p in res["simple_points"]],
-        ]
-        if res["important_dates_or_amounts"]:
-            printable_lines += ["", "Important dates, doses & amounts:", *[f"- {d}" for d in res["important_dates_or_amounts"]]]
-        if any(med_sched.get(slot) for slot in ("morning", "afternoon", "night", "as_needed")):
-            printable_lines += ["", "Daily Medicine Routine:"]
-            for slot_key, slot_name in [
-                ("morning", "Morning"),
-                ("afternoon", "Afternoon"),
-                ("night", "Night"),
-                ("as_needed", "Only If Needed"),
-            ]:
-                if med_sched.get(slot_key):
-                    printable_lines.append(f"  {slot_name}: " + "; ".join(med_sched[slot_key]))
-        if red_flags:
-            printable_lines += ["", "Warning signs found:", *[f"- {rf}" for rf in red_flags]]
-        if res.get("safety_note"):
-            printable_lines += ["", f"Note: {res['safety_note']}"]
-        if res.get("hindi_backup"):
-            printable_lines += ["", "Hindi backup:", res["hindi_backup"]]
-        printable_lines += ["", "Family summary:", wa_text]
+        printable_html = build_printable_summary_html(
+            res=res,
+            language_label=language_label,
+            safety=safety,
+        )
         st.download_button(
-            "📄 Save / Print Summary",
-            data="\n".join(printable_lines),
-            file_name="gharsaathi_summary.txt",
-            mime="text/plain",
+            "📄 Save / Print Card (.html)",
+            data=printable_html,
+            file_name="gharsaathi_summary_card.html",
+            mime="text/html",
             width="stretch",
         )
 
@@ -1661,46 +1640,57 @@ if st.session_state.result:
         if lang_cfg["dialect"] == "mewari" and turn.get("hi"):
             st.caption(f"Hindi: {turn['hi']}")
 
-    # Step 4: Still confused? One-tap Call / WhatsApp Family
-    st.divider()
+# Always-visible Call / WhatsApp Family section (even before scanning a paper!)
+st.divider()
+if st.session_state.result:
+    _r = st.session_state.result
+    _wa = _r.get("family_whatsapp_summary") or _r.get("headline", "")
     help_msg = (
-        f"Namaste! I have a {res['doc_type']}. I listened to the explanation on GharSaathi, "
+        f"Namaste! I have a {_r['doc_type']}. I listened to the explanation on GharSaathi, "
         f"but I still have a doubt and would love to talk to you.\n\n"
-        f"Quick summary:\n{wa_text}"
+        f"Quick summary:\n{_wa}"
     )
-    st.markdown(
-        """
-        <div class="gs-family-card">
-            <h3>4. Still not sure? Talk to your family</h3>
-            <p>Never feel stuck or worried alone. Call or message someone you trust with one tap.</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    family_heading = "4. Still not sure? Talk to your family"
+    family_sub = "Never feel stuck or worried alone. Call or message someone you trust with one tap."
+else:
+    help_msg = "Namaste! I wanted to talk to you for a minute. Could you please call me when free?"
+    family_heading = "📞 Need help or want to talk right now?"
+    family_sub = "You do not have to scan a paper first. Call or message your family anytime with one tap."
 
-    saved_contacts: list[dict[str, str]] = st.session_state.family_contacts
-    if saved_contacts:
-        for idx, contact in enumerate(saved_contacts):
-            name = contact["name"]
-            phone = contact["phone"]
-            wa_digits = normalize_phone_digits(phone)
-            tel_href = format_tel_href(phone)
-            wa_href = f"https://wa.me/{wa_digits}?text={quote(help_msg)}"
-            call_col, wa_col = st.columns(2)
-            with call_col:
-                st.link_button(f"📞 Call {name}", tel_href, width="stretch")
-            with wa_col:
-                st.link_button(f"📲 WhatsApp {name}", wa_href, width="stretch")
-    else:
-        st.link_button(
-            "📲 Ask Family to Call Me (WhatsApp)",
-            f"https://wa.me/?text={quote(help_msg)}",
-            width="stretch",
-        )
-        st.caption(
-            "Tip: Open the left sidebar (`>>` top-left) under **Family Setup** to save trusted "
-            "family names and phone numbers for one-tap calling."
-        )
+st.markdown(
+    f"""
+    <div class="gs-family-card">
+        <h3>{family_heading}</h3>
+        <p>{family_sub}</p>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+saved_contacts: list[dict[str, str]] = st.session_state.family_contacts
+if saved_contacts:
+    for contact in saved_contacts:
+        name = contact["name"]
+        phone = contact["phone"]
+        if not phone:
+            continue
+        wa_digits = normalize_phone_digits(phone)
+        tel_href = format_tel_href(phone)
+        wa_href = f"https://wa.me/{wa_digits}?text={quote(help_msg)}"
+        call_col, wa_col = st.columns(2)
+        with call_col:
+            st.link_button(f"📞 Call {name}", tel_href, width="stretch")
+        with wa_col:
+            st.link_button(f"📲 WhatsApp {name}", wa_href, width="stretch")
+else:
+    st.link_button(
+        "📲 Ask Family to Call Me (WhatsApp)",
+        f"https://wa.me/?text={quote(help_msg)}",
+        width="stretch",
+    )
+    st.caption(
+        "Tip: Add trusted family names and numbers in **🎂 Birthdays & Calls** or the left sidebar (`>>` top-left) for one-tap calling."
+    )
 
 st.divider()
 st.caption("Made with ❤️ for our grandparents · Powered by Sarvam AI (tap `>>` top-left for text size, voice, and family contacts).")

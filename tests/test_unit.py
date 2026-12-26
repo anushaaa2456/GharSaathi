@@ -282,6 +282,30 @@ class TestFamilyNotebook(unittest.TestCase):
         self.assertIn("Evening tea", ics)
         self.assertIn("END:VCALENDAR", ics)
 
+    def test_build_printable_summary_html_escapes_and_includes_schedule_and_flags(self) -> None:
+        html_doc = fn.build_printable_summary_html(
+            res={
+                "doc_type": "Medicine Prescription",
+                "headline": "Safe <script>check</script>",
+                "simple_points": ["Take after breakfast"],
+                "medicine_schedule": {"morning": ["Telma 40mg"], "afternoon": [], "night": [], "as_needed": ["Dolo 650mg"]},
+                "red_flags": ["Suspicious .xyz link"],
+                "important_dates_or_amounts": ["7 Jan 2027"],
+                "safety_note": "Check with doctor",
+                "hindi_backup": "डॉक्टर से पूछें",
+                "family_whatsapp_summary": "BP check on 7 Jan",
+            },
+            language_label="Mewari (मेवाड़ी · Experimental)",
+            safety={"scam_prob": 0.92},
+        )
+        self.assertIn("<!DOCTYPE html>", html_doc)
+        self.assertIn("Daily Medicine Routine", html_doc)
+        self.assertIn("Telma 40mg", html_doc)
+        self.assertIn("Suspicious .xyz link", html_doc)
+        self.assertIn("92% risk", html_doc)
+        self.assertNotIn("<script>check</script>", html_doc)
+        self.assertIn("&lt;script&gt;check&lt;/script&gt;", html_doc)
+
 
 if __name__ == "__main__":
     unittest.main()

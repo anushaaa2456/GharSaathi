@@ -6,6 +6,7 @@ No Streamlit dependency so every calculation and calendar export is easy to test
 from __future__ import annotations
 
 import calendar
+import html
 import uuid
 from datetime import date, datetime, timedelta, timezone
 from typing import Any
@@ -272,3 +273,105 @@ def build_ics_calendar(
 
     lines.append("END:VCALENDAR")
     return "\r\n".join(lines) + "\r\n"
+
+
+def build_printable_summary_html(
+    res: dict[str, Any],
+    language_label: str,
+    safety: dict[str, Any] | None = None,
+) -> str:
+    """Build a standalone, large-print, print-friendly HTML fridge card."""
+    doc_type = html.escape(str(res.get("doc_type") or "Document"))
+    lang = html.escape(language_label)
+    headline = html.escape(str(res.get("headline") or ""))
+    points_html = "".join(f"<li>{html.escape(str(p))}</li>" for p in (res.get("simple_points") or []))
+
+    safety_html = ""
+    red_flags = [str(f) for f in (res.get("red_flags") or []) if str(f).strip()]
+    if (safety and safety.get("scam_prob", 0.0) >= 0.5) or red_flags:
+        pct = f" ({round(safety['scam_prob'] * 100)}% risk)" if safety and safety.get("scam_prob", 0.0) >= 0.5 else ""
+        rf_items = "".join(f"<li>{html.escape(rf)}</li>" for rf in red_flags)
+        rf_list = f"<ul>{rf_items}</ul>" if rf_items else ""
+        safety_html = (
+            f'<div class="warn"><strong>STOP! Possible Scam{pct}</strong>'
+            f"<p>Do NOT click links or share OTP/PIN. Call family first.</p>{rf_list}</div>"
+        )
+
+    sched = res.get("medicine_schedule") or {}
+    sched_html = ""
+    if any(sched.get(slot) for slot in ("morning", "afternoon", "night", "as_needed")):
+        cards = []
+        for key, label in [
+            ("morning", "Morning"),
+            ("afternoon", "Afternoon"),
+            ("night", "Night"),
+            ("as_needed", "Only If Needed"),
+        ]:
+            items = sched.get(key) or []
+            if items:
+                li = "".join(f"<li>{html.escape(str(item))}</li>" for item in items)
+                cards.append(f'<div class="slot"><h3>{label}</h3><ul>{li}</ul></div>')
+        sched_html = f'<section><h2>Daily Medicine Routine</h2><div class="grid">{"".join(cards)}</div></section>'
+
+    dates = [str(d) for d in (res.get("important_dates_or_amounts") or []) if str(d).strip()]
+    dates_html = ""
+    if dates:
+        li = "".join(f"<li><strong>{html.escape(d)}</strong></li>" for d in dates)
+        dates_html = f'<div class="dates"><h2>Important Dates, Doses &amp; Amounts</h2><ul>{li}</ul></div>'
+
+    note = str(res.get("safety_note") or "").strip()
+    note_html = f'<div class="note">{html.escape(note)}</div>' if note else ""
+
+    hi = str(res.get("hindi_backup") or "").strip()
+    hi_html = f'<section><h2>Simple Hindi Backup</h2><p>{html.escape(hi)}</p></section>' if hi else ""
+
+    wa = str(res.get("family_whatsapp_summary") or "").strip()
+    wa_html = f'<section><h2>Family Summary</h2><p>{html.escape(wa)}</p></section>' if wa else ""
+
+    printed_on = date.today().isoformat()
+    return f"""<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GharSaathi Summary - {doc_type}</title>
+<style>
+  body {{ font-family: 'Nunito', 'Noto Sans Devanagari', Arial, sans-serif; background: #fffaf2; color: #231914; margin: 0; padding: 24px; line-height: 1.65; font-size: 20px; }}
+  .card {{ max-width: 760px; margin: 0 auto; background: #ffffff; border: 3px solid #d97706; border-radius: 20px; padding: 28px 32px; }}
+  header {{ border-bottom: 2px solid #fde68a; padding-bottom: 14px; margin-bottom: 18px; }}
+  .brand {{ color: #8c3b16; font-weight: 800; font-size: 26px; margin: 0; }}
+  .meta {{ color: #574337; font-size: 16px; margin-top: 4px; }}
+  h1 {{ font-size: 28px; margin: 12px 0; color: #1c130e; }}
+  h2 {{ font-size: 22px; margin: 20px 0 8px; color: #78350f; }}
+  h3 {{ font-size: 19px; margin: 0 0 6px; color: #1e293b; }}
+  ul {{ margin: 6px 0; padding-left: 24px; }}
+  .warn {{ background: #fef2f2; border: 3px solid #dc2626; color: #7f1d1d; border-radius: 14px; padding: 14px 18px; margin: 14px 0; }}
+  .dates {{ background: #fef3c7; border: 2px solid #f59e0b; border-radius: 14px; padding: 12px 18px; margin: 16px 0; }}
+  .note {{ background: #fffbeb; border-left: 5px solid #d97706; padding: 10px 16px; margin: 14px 0; }}
+  .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }}
+  .slot {{ background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 12px; padding: 10px 14px; }}
+  footer {{ margin-top: 22px; font-size: 14px; color: #574337; text-align: center; }}
+  @media print {{ body {{ background: #ffffff; padding: 0; }} .card {{ border-width: 2px; box-shadow: none; }} .no-print {{ display: none; }} }}
+  .print-btn {{ display: inline-block; margin-top: 12px; padding: 10px 18px; background: #b45309; color: #fff; border: none; border-radius: 10px; font-size: 18px; font-weight: 700; cursor: pointer; }}
+</style>
+</head>
+<body>
+  <div class="card">
+    <header>
+      <p class="brand">GharSaathi Summary Card</p>
+      <div class="meta">{doc_type} &bull; {lang} &bull; Saved {printed_on}</div>
+      <button class="print-btn no-print" onclick="window.print()">Print or Save as PDF</button>
+    </header>
+    {safety_html}
+    <h1>{headline}</h1>
+    <ul>{points_html}</ul>
+    {sched_html}
+    {dates_html}
+    {note_html}
+    {hi_html}
+    {wa_html}
+    <footer>Prepared gently by GharSaathi &bull; Always double-check medical instructions with your doctor or family.</footer>
+  </div>
+</body>
+</html>
+"""
