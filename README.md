@@ -102,9 +102,10 @@ streamlit run app.py
 4. Click **Deploy**.
 
 ## Project Structure
-- `app.py`: Grandparent-friendly Streamlit UI, main-screen language picker, Scam Shield banners, Voice Letter mode, Other Help mode, Birthdays & Calls notebook, Family Voice setup, and Call/WhatsApp Family helper
-- `family_notebook.py`: Pure-Python birthday/anniversary countdowns, recurring call reminder logic, and RFC 5545 `.ics` calendar exporter
-- `sarvam_client.py`: Clean REST wrapper for all 11 Sarvam AI ecosystem products (9 direct REST APIs, Samvaad deployments check, Cowork spec builder) with retry/backoff, abbreviation expansion, and JSON/null-content guards
+- `app.py`: Streamlit UI flow, mode routing (Paper, Other Help, Voice Letter, Birthdays & Calls), side-by-side Token Factory comparison, and always-visible Call/WhatsApp Family
+- `ui_helpers.py`: Sample documents, localized scam warnings & Q&A hints (12 languages), SHA-256 audio dedup, phone formatters, and theme CSS
+- `family_notebook.py`: Pure-Python birthday/anniversary countdowns, recurring call reminder logic, RFC 5545 `.ics` calendar exporter, and printable HTML summary card generator
+- `sarvam_client.py`: Clean REST wrapper for all 11 Sarvam AI ecosystem products (9 direct REST APIs, Samvaad deployments check, Cowork spec builder) with retry/backoff, abbreviation expansion, `saaras:v4` keyterms, and JSON/null-content guards
 - `.streamlit/config.toml`: Warm cream light theme configuration
 - `test_sarvam.py`: Live CLI smoke test for Prism, Mayura, Sarvam 105B, and Bulbul
-- `tests/test_unit.py`: Fast offline unit tests for helpers and parsers
+- `tests/test_unit.py`: Fast offline unit tests covering helpers, parsers, retry logic, notebook, printable HTML, and localization

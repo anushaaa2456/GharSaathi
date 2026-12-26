@@ -5,7 +5,6 @@ Track 6: Call Family More | Sarvam Year-End Hackathon 2026
 
 from __future__ import annotations
 
-import hashlib
 import html
 import importlib
 import json
@@ -22,6 +21,7 @@ from dotenv import load_dotenv
 
 import family_notebook
 import sarvam_client
+import ui_helpers
 
 # Guard against stale module caches during Streamlit Cloud hot reloads
 if not hasattr(sarvam_client, "TOKEN_FACTORY_MODELS") or not hasattr(
@@ -60,51 +60,17 @@ translate_text = sarvam_client.translate_text
 
 load_dotenv()
 
-SAMPLE_DOCS: dict[str, str] = {
-    "💊 Medicine Slip": (
-        "Dr. A. Mehta Clinic, Udaipur | Date: 24 Dec 2026\n"
-        "Rx:\n"
-        "1. Tab. Telma 40mg: 1 tablet every morning after breakfast (for Blood Pressure).\n"
-        "2. Tab. Pan-D: 1 capsule daily before breakfast for 14 days.\n"
-        "3. Tab. Dolo 650mg: 1 tablet ONLY if fever crosses 100°F (after food).\n"
-        "Advice: Drink plenty of water, avoid extra salt. Follow-up visit on 7 Jan 2027 "
-        "with your morning BP readings."
-    ),
-    "💡 Electricity Bill": (
-        "AVVNL Udaipur: Electricity Bill Statement\n"
-        "Consumer Name: Rameshwar Ji | Bill Month: Dec 2026\n"
-        "Units Consumed: 184 kWh\n"
-        "Current Bill Amount: Rs. 1,420\n"
-        "Last Date Without Penalty: 05 Jan 2027\n"
-        "Amount After Due Date: Rs. 1,495 (Late fee Rs. 75)\n"
-        "Note: Previous bill paid on time. Zero arrears."
-    ),
-    "🏦 Pension Message": (
-        "Dear Customer, your Life Certificate (Jeevan Pramaan) for Pension A/c XX4821 "
-        "is due for annual submission before 31 Jan 2027. Kindly visit your nearest "
-        "branch with Aadhaar & PPO number, or submit online via Jeevan Pramaan app, "
-        "to ensure uninterrupted monthly pension credit. Never share your OTP with anyone."
-    ),
-    "🚨 Fake Bank Scam": (
-        "URGENT!! Your SBI Bank account XX4821 will be BLOCKED within 2 hours because "
-        "PAN KYC is expired. Click immediately: http://sbi-kyc-verify-now.xyz and enter "
-        "your OTP + ATM PIN to avoid penalty Rs 5000. Call officer on 98XXXXXX12 now."
-    ),
-}
-
-TEXT_SIZES: dict[str, dict[str, str]] = {
-    "Normal": {"body": "18px", "headline": "24px", "section": "22px"},
-    "Large": {"body": "21px", "headline": "28px", "section": "25px"},
-    "Extra Large": {"body": "24px", "headline": "32px", "section": "28px"},
-}
+SAMPLE_DOCS = ui_helpers.SAMPLE_DOCS
+TEXT_SIZES = ui_helpers.TEXT_SIZES
+audio_signature = ui_helpers.audio_signature
+build_spoken_text = ui_helpers.build_spoken_text
+build_theme_css = ui_helpers.build_theme_css
+format_tel_href = ui_helpers.format_tel_href
+normalize_phone_digits = ui_helpers.normalize_phone_digits
+qa_hint_for_language = ui_helpers.qa_hint_for_language
 
 CONTACTS_FILE = Path(__file__).parent / "family_contacts.json"
 PERSIST_LOCAL_CONTACTS = os.getenv("GHARSAATHI_LOCAL_CONTACTS", "") == "1"
-
-
-def audio_signature(audio_bytes: bytes) -> str:
-    """Stable collision-safe SHA-256 signature for deduplicating recorded audio."""
-    return hashlib.sha256(audio_bytes).hexdigest()
 
 
 def load_contacts() -> list[dict[str, str]]:
@@ -142,22 +108,6 @@ def save_contacts(contacts: list[dict[str, str]]) -> None:
         CONTACTS_FILE.write_text(json.dumps(contacts, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError:
         pass
-
-
-def normalize_phone_digits(phone: str) -> str:
-    """Extract digits for WhatsApp wa.me links (assumes +91 for 10-digit Indian numbers)."""
-    digits = re.sub(r"\D", "", phone)
-    if len(digits) == 10:
-        return "91" + digits
-    return digits
-
-
-def format_tel_href(phone: str) -> str:
-    """Build a safe tel: link."""
-    cleaned = re.sub(r"[^\d+]", "", phone)
-    if not cleaned.startswith("+") and len(cleaned) == 10:
-        cleaned = "+91" + cleaned
-    return f"tel:{cleaned}"
 
 st.set_page_config(
     page_title="GharSaathi: Your Paper & Voice Helper",
@@ -457,249 +407,8 @@ sizes = TEXT_SIZES[text_size_label]
 
 # Warm, high-contrast CSS tuned for older eyes (explicit dark ink on cream cards in all themes)
 st.markdown(
-    f"""
-    <link rel="preconnect" href="https://fonts.googleapis.com">
-    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,800&family=Noto+Sans+Devanagari:wght@400;600;700&family=Nunito:wght@500;600;700;800&display=swap" rel="stylesheet">
-    <style>
-    html, body, .stApp, [class*="css"] {{
-        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
-    }}
-    .block-container {{
-        max-width: 780px;
-        padding-top: 3.2rem !important;
-        padding-bottom: 3rem;
-    }}
-    .gs-hero {{
-        background: linear-gradient(135deg, #5c2414 0%, #8c3b16 60%, #b45309 100%);
-        padding: 1.7rem 1.9rem;
-        border-radius: 22px;
-        color: #fffaf0;
-        margin-top: 0.5rem;
-        margin-bottom: 1.25rem;
-        box-shadow: 0 8px 24px rgba(92, 36, 20, 0.20);
-    }}
-    .gs-hero h1 {{
-        font-family: 'Fraunces', 'Noto Sans Devanagari', serif !important;
-        margin: 0;
-        font-size: 2.55rem;
-        font-weight: 800;
-        color: #fffaf0;
-        letter-spacing: -0.02em;
-    }}
-    .gs-hero p {{
-        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
-        margin: 0.5rem 0 0 0;
-        font-size: {sizes["body"]};
-        line-height: 1.55;
-        color: #fff7ed;
-    }}
-    .gs-step {{
-        font-family: 'Fraunces', 'Noto Sans Devanagari', serif !important;
-        font-size: {sizes["section"]};
-        font-weight: 800;
-        margin: 1.25rem 0 0.35rem 0;
-        line-height: 1.3;
-    }}
-    .gs-hint {{
-        font-size: calc({sizes["body"]} - 2px);
-        opacity: 0.88;
-        margin-bottom: 0.7rem;
-    }}
-    .gs-cream-card {{
-        background: #fff8eb;
-        color: #231914;
-        border: 2.5px solid #d97706;
-        border-radius: 20px;
-        padding: 1.4rem 1.55rem;
-        margin: 0.8rem 0 1rem 0;
-        box-shadow: 0 6px 18px rgba(120, 53, 15, 0.09);
-    }}
-    .gs-badge {{
-        display: inline-block;
-        padding: 0.25rem 0.85rem;
-        border-radius: 999px;
-        background: #fde68a;
-        color: #78350f;
-        font-size: 0.92rem;
-        font-weight: 700;
-        margin-bottom: 0.65rem;
-    }}
-    .gs-headline {{
-        font-family: 'Fraunces', 'Noto Sans Devanagari', serif !important;
-        font-size: {sizes["headline"]};
-        font-weight: 800;
-        color: #1c130e;
-        line-height: 1.38;
-        margin-bottom: 0.8rem;
-    }}
-    .gs-point {{
-        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
-        font-size: {sizes["body"]};
-        color: #29201a;
-        line-height: 1.7;
-        margin: 0.55rem 0;
-        padding-left: 0.2rem;
-    }}
-    .gs-dates-box {{
-        background: #fef3c7;
-        color: #291d0e;
-        border: 2px solid #f59e0b;
-        border-radius: 14px;
-        padding: 1rem 1.25rem;
-        margin: 0.8rem 0;
-        font-size: {sizes["body"]};
-        line-height: 1.65;
-    }}
-    .gs-safe-banner {{
-        background: #ecfdf5;
-        color: #064e3b;
-        border: 2.5px solid #10b981;
-        border-radius: 14px;
-        padding: 1rem 1.25rem;
-        font-size: {sizes["body"]};
-        font-weight: 700;
-        margin: 0.8rem 0;
-    }}
-    .gs-warn-banner {{
-        background: #fef2f2;
-        color: #7f1d1d;
-        border: 3px solid #dc2626;
-        border-radius: 14px;
-        padding: 1.15rem 1.3rem;
-        font-size: {sizes["body"]};
-        font-weight: 800;
-        line-height: 1.55;
-        margin: 0.8rem 0;
-    }}
-    .gs-amber-banner {{
-        background: #fffbeb;
-        color: #78350f;
-        border: 2.5px solid #f59e0b;
-        border-radius: 14px;
-        padding: 1rem 1.25rem;
-        font-size: {sizes["body"]};
-        font-weight: 700;
-        margin: 0.8rem 0;
-    }}
-    .gs-answer-card {{
-        background: #ecfdf5;
-        color: #064e3b;
-        border-left: 6px solid #059669;
-        border-radius: 14px;
-        padding: 1.1rem 1.3rem;
-        font-size: {sizes["body"]};
-        line-height: 1.7;
-        margin: 0.65rem 0;
-    }}
-    .gs-family-card {{
-        background: #fdf2f8;
-        color: #500724;
-        border: 2.5px solid #db2777;
-        border-radius: 20px;
-        padding: 1.3rem 1.45rem;
-        margin: 0.9rem 0 0.8rem 0;
-    }}
-    .gs-family-card h3 {{
-        font-family: 'Fraunces', 'Noto Sans Devanagari', serif !important;
-        margin: 0 0 0.35rem 0;
-        color: #831843;
-        font-size: {sizes["section"]};
-        font-weight: 800;
-    }}
-    .gs-family-card p {{
-        margin: 0;
-        font-size: {sizes["body"]};
-        line-height: 1.55;
-        color: #500724;
-    }}
-    .gs-listen-label {{
-        background: #eff6ff;
-        color: #1e3a8a;
-        border: 2px solid #3b82f6;
-        border-radius: 14px;
-        padding: 0.7rem 1rem;
-        font-size: {sizes["body"]};
-        font-weight: 700;
-        margin-bottom: 0.45rem;
-    }}
-    .stButton > button, .stLinkButton > a, .stDownloadButton > button {{
-        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
-        min-height: 54px !important;
-        border-radius: 14px !important;
-        font-size: 1.14rem !important;
-        font-weight: 700 !important;
-    }}
-    .st-key-btn_other_help button {{
-        background: #fef3c7 !important;
-        color: #78350f !important;
-        border: 2px solid #d97706 !important;
-    }}
-    .st-key-btn_other_help button:hover {{
-        background: #fde68a !important;
-    }}
-    .st-key-btn_voice_letter button {{
-        background: #fce7f3 !important;
-        color: #831843 !important;
-        border: 2px solid #db2777 !important;
-    }}
-    .st-key-btn_voice_letter button:hover {{
-        background: #fbcfe8 !important;
-    }}
-    .st-key-btn_reminders button {{
-        background: #ecfdf5 !important;
-        color: #065f46 !important;
-        border: 2px solid #10b981 !important;
-    }}
-    .st-key-btn_reminders button:hover {{
-        background: #d1fae5 !important;
-    }}
-    .gs-reminder-card {{
-        background: #f0fdf4;
-        color: #14532d;
-        border: 2px solid #16a34a;
-        border-radius: 16px;
-        padding: 1rem 1.25rem;
-        margin: 0.7rem 0;
-        font-size: {sizes["body"]};
-        line-height: 1.55;
-    }}
-    .gs-contact-card {{
-        background: #fff8eb;
-        color: #231914;
-        border: 2px solid #e7cfb0;
-        border-radius: 16px;
-        padding: 1rem 1.2rem;
-        margin: 0.65rem 0;
-    }}
-    .gs-sched-card {{
-        background: #f8fafc;
-        color: #1e293b;
-        border: 2px solid #cbd5e1;
-        border-radius: 14px;
-        padding: 0.9rem 1rem;
-        margin: 0.35rem 0;
-        font-size: calc({sizes["body"]} - 2px);
-        line-height: 1.55;
-        height: 100%;
-    }}
-    .gs-sched-title {{
-        font-weight: 800;
-        font-size: 1.02rem;
-        color: #0f172a;
-        margin-bottom: 0.35rem;
-    }}
-    textarea, input {{
-        font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
-        font-size: 1.08rem !important;
-        background-color: #ffffff !important;
-        color: #231914 !important;
-        border-color: #d6c7b2 !important;
-    }}
-    [data-testid="stSidebar"] small, [data-testid="stCaptionContainer"] {{
-        color: #574337 !important;
-    }}
-    </style>
+    build_theme_css(sizes)
+    + f"""
     <div class="gs-hero">
         <h1>🏡 GharSaathi</h1>
         <p>Show any confusing paper or ask for help with anything. Hear warm, simple answers in <strong>{html.escape(language_label.split(" ")[0])}</strong>, and stay close to family.</p>
@@ -726,17 +435,6 @@ with reset_col:
     if st.button("🔄 Start Over", width="stretch"):
         reset_all()
         st.rerun()
-
-def build_spoken_text(summary: str, safety: dict[str, Any] | None, lang_code: str) -> str:
-    """Prepend a clear scam alert before TTS playback if Sarvam Prism flags high risk."""
-    if safety and safety.get("scam_prob", 0.0) >= 0.5:
-        if lang_code == "hi-IN":
-            prefix = "सावधान! यह संदेश नकली या धोखाधड़ी वाला लग रहा है। किसी लिंक पर क्लिक न करें और ओटीपी या पिन किसी को न बताएं। "
-        else:
-            prefix = "Warning! This message may be a scam. Do not click any link and do not share your OTP or PIN. "
-        return prefix + summary
-    return summary
-
 
 def synthesize_audio_safe(
     text: str,
@@ -1606,7 +1304,7 @@ if st.session_state.result:
     st.divider()
     st.markdown('<div class="gs-step">3. Have a doubt? Ask by speaking</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="gs-hint">Tap the microphone and ask anything, like "Yeh dawai kab leni hai?" or "Last date kya hai?"</div>',
+        f'<div class="gs-hint">{html.escape(qa_hint_for_language(lang_cfg["code"], lang_cfg["dialect"]))}</div>',
         unsafe_allow_html=True,
     )
 

@@ -16,6 +16,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import family_notebook as fn
 import sarvam_client as sc
+import ui_helpers as uh
 
 
 class TestSarvamClientHelpers(unittest.TestCase):
@@ -305,6 +306,37 @@ class TestFamilyNotebook(unittest.TestCase):
         self.assertIn("92% risk", html_doc)
         self.assertNotIn("<script>check</script>", html_doc)
         self.assertIn("&lt;script&gt;check&lt;/script&gt;", html_doc)
+
+
+class TestUiHelpers(unittest.TestCase):
+    def test_normalize_phone_digits_prefixes_indian_ten_digit_number(self) -> None:
+        self.assertEqual(uh.normalize_phone_digits("98765 43210"), "919876543210")
+        self.assertEqual(uh.normalize_phone_digits("+91-98765-43210"), "919876543210")
+
+    def test_format_tel_href_builds_safe_tel_link(self) -> None:
+        self.assertEqual(uh.format_tel_href("9876543210"), "tel:+919876543210")
+        self.assertEqual(uh.format_tel_href("+91 98765 43210"), "tel:+919876543210")
+
+    def test_audio_signature_distinguishes_same_header_bytes(self) -> None:
+        header = b"RIFF" + b"\x00" * 3000
+        self.assertNotEqual(uh.audio_signature(header + b"A"), uh.audio_signature(header + b"B"))
+
+    def test_build_spoken_text_localizes_scam_warning_by_language(self) -> None:
+        high_risk = {"scam_prob": 0.9}
+        self.assertIn("सावधान", uh.build_spoken_text("details", high_risk, "hi-IN"))
+        self.assertIn("எச்சரிக்கை", uh.build_spoken_text("details", high_risk, "ta-IN"))
+        self.assertIn("સાવધાન", uh.build_spoken_text("details", high_risk, "gu-IN"))
+        self.assertEqual(uh.build_spoken_text("details", {"scam_prob": 0.1}, "ta-IN"), "details")
+
+    def test_qa_hint_for_language_matches_mewari_tamil_and_english(self) -> None:
+        self.assertIn("कदी", uh.qa_hint_for_language("hi-IN", dialect="mewari"))
+        self.assertIn("மாத்திரையை", uh.qa_hint_for_language("ta-IN"))
+        self.assertIn("When should I take", uh.qa_hint_for_language("en-IN"))
+
+    def test_all_non_english_scam_prefixes_exist(self) -> None:
+        for code in ("hi-IN", "en-IN", "gu-IN", "mr-IN", "ta-IN", "te-IN", "kn-IN", "bn-IN", "ml-IN", "pa-IN", "od-IN"):
+            self.assertIn(code, uh.SPOKEN_SCAM_PREFIXES)
+            self.assertIn(code, uh.QA_EXAMPLE_HINTS)
 
 
 if __name__ == "__main__":
