@@ -223,12 +223,19 @@ with st.sidebar:
         index=1,
         horizontal=True,
     )
+    model_keys = list(TOKEN_FACTORY_MODELS.keys())
+    if st.session_state.model_label not in model_keys:
+        st.session_state.model_label = model_keys[0]
     model_label = st.selectbox(
-        "AI brain (Token Factory)",
-        list(TOKEN_FACTORY_MODELS.keys()),
-        index=list(TOKEN_FACTORY_MODELS.keys()).index(st.session_state.model_label),
-        help="Switch between Sarvam 105B and open-weight Token Factory models (Gemma 4, Qwen 3.8).",
+        "Explanation style",
+        model_keys,
+        index=model_keys.index(st.session_state.model_label),
+        help=(
+            "Pick which helper writes your explanation. Leave on the first option for "
+            "the most natural Indian-language wording, or try another style to compare."
+        ),
     )
+    st.caption(TOKEN_FACTORY_MODELS[model_label].get("description", ""))
     st.session_state.model_label = model_label
     speaker = st.selectbox("Default voice (Bulbul)", TTS_SPEAKERS, index=0)
     pace = st.slider(
@@ -1237,14 +1244,18 @@ if st.session_state.result:
         st.markdown("**English note sent on WhatsApp:**")
         st.write(wa_text)
 
-    with st.expander("🧪 Compare Sarvam 105B vs Gemma 4 31B (Token Factory)"):
+    with st.expander("🧪 Compare two explanation styles side by side"):
         st.caption(
-            "See which model explains this paper most naturally in your chosen language "
-            "(runs only when you click Compare)."
+            "Not sure which wording feels clearest? Compare the default Indian-language helper "
+            "against an alternate style on this same paper (runs only when you click Compare)."
         )
-        if st.button("⚖️ Compare Both Models Now", key="btn_compare_models", width="stretch"):
+        compare_pair = (
+            "Best for Indian languages (Sarvam 105B)",
+            "Alternate simple style (Gemma 4)",
+        )
+        if st.button("⚖️ Compare Both Styles Now", key="btn_compare_models", width="stretch"):
             compare_out: dict[str, dict[str, Any]] = {}
-            for cmp_label in ("Sarvam 105B (Default)", "Gemma 4 31B (Token Factory)"):
+            for cmp_label in compare_pair:
                 with st.spinner(f"Asking {cmp_label}..."):
                     t0 = time.monotonic()
                     try:
@@ -1278,10 +1289,7 @@ if st.session_state.result:
 
         if st.session_state.get("model_compare"):
             left_col, right_col = st.columns(2)
-            for col, cmp_label in zip(
-                (left_col, right_col),
-                ("Sarvam 105B (Default)", "Gemma 4 31B (Token Factory)"),
-            ):
+            for col, cmp_label in zip((left_col, right_col), compare_pair):
                 entry = st.session_state.model_compare.get(cmp_label) or {}
                 with col:
                     if entry.get("ok"):

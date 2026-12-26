@@ -110,19 +110,24 @@ LANGUAGES: dict[str, dict[str, Any]] = {
 
 TTS_SPEAKERS = ["priya", "shubh", "ritu", "kavya", "simran", "aditya", "rahul"]
 
+DEFAULT_MODEL_LABEL = "Best for Indian languages (Sarvam 105B)"
+
 # Sarvam 105B + open-weight Token Factory models on /v2/chat/completions
 TOKEN_FACTORY_MODELS: dict[str, dict[str, Any]] = {
-    "Sarvam 105B (Default)": {
+    DEFAULT_MODEL_LABEL: {
         "id": "sarvam-105b",
         "disable_reasoning": True,
+        "description": "Most natural for Mewari, Hindi, and regional languages.",
     },
-    "Gemma 4 31B (Token Factory)": {
+    "Alternate simple style (Gemma 4)": {
         "id": "gemma4",
         "disable_reasoning": False,
+        "description": "Helpful second opinion to compare phrasing.",
     },
-    "Qwen 3.8 27B (Token Factory)": {
+    "Detailed check style (Qwen 3.8)": {
         "id": "qwen38-27b",
         "disable_reasoning": True,
+        "description": "Good backup for double-checking tricky details.",
     },
 }
 
@@ -135,7 +140,7 @@ def _build_chat_payload(
     max_tokens: int,
 ) -> dict[str, Any]:
     """Build a /v2/chat/completions payload for Sarvam 105B or Token Factory models."""
-    cfg = TOKEN_FACTORY_MODELS.get(model_label, TOKEN_FACTORY_MODELS["Sarvam 105B (Default)"])
+    cfg = TOKEN_FACTORY_MODELS.get(model_label, TOKEN_FACTORY_MODELS[DEFAULT_MODEL_LABEL])
     payload: dict[str, Any] = {
         "model": cfg["id"],
         "messages": [
@@ -529,7 +534,7 @@ def explain_document_for_grandparents(
     original_text: str,
     translated_text: str,
     language_label: str = "Mewari (मेवाड़ी · Experimental)",
-    model_label: str = "Sarvam 105B (Default)",
+    model_label: str = DEFAULT_MODEL_LABEL,
     api_key: str | None = None,
 ) -> dict[str, Any]:
     """Turn a confusing document into warm, simple, large-print guidance + family summary."""
@@ -617,7 +622,7 @@ def answer_followup_question(
     original_text: str,
     question: str,
     language_label: str = "Mewari (मेवाड़ी · Experimental)",
-    model_label: str = "Sarvam 105B (Default)",
+    model_label: str = DEFAULT_MODEL_LABEL,
     api_key: str | None = None,
 ) -> dict[str, str]:
     """Answer a grandparent's spoken/typed question strictly from the document."""
@@ -664,7 +669,7 @@ Return ONLY valid JSON:
 def help_with_anything(
     user_request: str,
     language_label: str = "Mewari (मेवाड़ी · Experimental)",
-    model_label: str = "Sarvam 105B (Default)",
+    model_label: str = DEFAULT_MODEL_LABEL,
     api_key: str | None = None,
 ) -> dict[str, Any]:
     """Give a warm, simple, step-by-step answer to any everyday question from a grandparent."""

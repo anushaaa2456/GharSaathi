@@ -69,15 +69,15 @@ class TestSarvamClientHelpers(unittest.TestCase):
         self.assertGreaterEqual(len(sc.LANGUAGES), 12)
 
     def test_build_chat_payload_handles_token_factory_models(self) -> None:
-        sarvam_p = sc._build_chat_payload("Sarvam 105B (Default)", "sys", "hi", 0.4, 1000)
+        sarvam_p = sc._build_chat_payload("Best for Indian languages (Sarvam 105B)", "sys", "hi", 0.4, 1000)
         self.assertEqual(sarvam_p["model"], "sarvam-105b")
         self.assertEqual(sarvam_p["reasoning_effort"], "none")
 
-        gemma_p = sc._build_chat_payload("Gemma 4 31B (Token Factory)", "sys", "hi", 0.4, 1000)
+        gemma_p = sc._build_chat_payload("Alternate simple style (Gemma 4)", "sys", "hi", 0.4, 1000)
         self.assertEqual(gemma_p["model"], "gemma4")
         self.assertNotIn("reasoning_effort", gemma_p)
 
-        qwen_p = sc._build_chat_payload("Qwen 3.8 27B (Token Factory)", "sys", "hi", 0.4, 1000)
+        qwen_p = sc._build_chat_payload("Detailed check style (Qwen 3.8)", "sys", "hi", 0.4, 1000)
         self.assertEqual(qwen_p["model"], "qwen38-27b")
         self.assertEqual(qwen_p["reasoning_effort"], "none")
 
@@ -155,7 +155,7 @@ class TestSarvamClientHelpers(unittest.TestCase):
                 original_text="Take Telma 40mg once daily after breakfast.",
                 question="When should I take it?",
                 language_label="English (Simple)",
-                model_label="Gemma 4 31B (Token Factory)",
+                model_label="Alternate simple style (Gemma 4)",
             )
         self.assertEqual(out["answer"], "Morning only.")
         sent_payload = mock_post.call_args.kwargs["json"]
