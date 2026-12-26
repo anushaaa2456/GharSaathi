@@ -62,6 +62,7 @@ flowchart TD
 - **12 languages:** Mewari (experimental), Hindi, Gujarati, Marathi, Tamil, Telugu, Kannada, Bengali, Malayalam, Punjabi, Odia, and Simple English
 - **Accessible warm theme:** Forced cream light theme (`.streamlit/config.toml`), `Fraunces` + `Nunito` + `Noto Sans Devanagari` fonts, `54px+` buttons, and a **Normal / Large / Extra Large** text size switch
 - **Voice Letter to Family (`Dictate`):** Speak naturally, strip filler words, keep an English copy for grandkids, send via WhatsApp in one tap
+- **Family Memory & Call Reminder Notebook (`🎂 Birthdays & Calls`):** Remember every contact with a one-line note, log birthdays & anniversaries, set weekly/biweekly/monthly call reminders, mark calls done, generate warm AI wishes in Mewari/Hindi, export real phone-calendar **`.ics`** reminders, and keep a private JSON backup
 - **Family Voice (`Content Studio`):** Record a 10 to 15s clip of a loved one so elders hear a familiar voice
 - **Save / Print Summary:** Download a clean large-print `.txt` summary card
 - **Still confused? Talk to your family:** One-tap `Call` (`tel:`) and `WhatsApp` buttons prefilled with the paper summary
@@ -99,7 +100,8 @@ streamlit run app.py
 4. Click **Deploy**.
 
 ## Project Structure
-- `app.py`: Grandparent-friendly Streamlit UI, main-screen language picker, Scam Shield banners, Voice Letter mode, Other Help mode, Family Voice setup, and Call/WhatsApp Family helper
+- `app.py`: Grandparent-friendly Streamlit UI, main-screen language picker, Scam Shield banners, Voice Letter mode, Other Help mode, Birthdays & Calls notebook, Family Voice setup, and Call/WhatsApp Family helper
+- `family_notebook.py`: Pure-Python birthday/anniversary countdowns, recurring call reminder logic, and RFC 5545 `.ics` calendar exporter
 - `sarvam_client.py`: Clean REST wrapper for all 11 Sarvam AI ecosystem products (9 direct REST APIs, Samvaad deployments check, Cowork spec builder) with retry/backoff, abbreviation expansion, and JSON/null-content guards
 - `.streamlit/config.toml`: Warm cream light theme configuration
 - `test_sarvam.py`: Live CLI smoke test for Prism, Mayura, Sarvam 105B, and Bulbul

@@ -11,6 +11,7 @@ import importlib
 import json
 import os
 import re
+from datetime import date
 from pathlib import Path
 from typing import Any
 from urllib.parse import quote
@@ -18,6 +19,7 @@ from urllib.parse import quote
 import streamlit as st
 from dotenv import load_dotenv
 
+import family_notebook
 import sarvam_client
 
 # Guard against stale module caches during Streamlit Cloud hot reloads
@@ -25,6 +27,14 @@ if not hasattr(sarvam_client, "TOKEN_FACTORY_MODELS") or not hasattr(
     sarvam_client, "build_cowork_agent_spec"
 ):
     sarvam_client = importlib.reload(sarvam_client)
+
+CALL_CADENCES = family_notebook.CALL_CADENCES
+EVENT_TYPES = family_notebook.EVENT_TYPES
+MONTH_NAMES = family_notebook.MONTH_NAMES
+build_ics_calendar = family_notebook.build_ics_calendar
+call_reminder_status = family_notebook.call_reminder_status
+days_until_annual_event = family_notebook.days_until_annual_event
+upcoming_highlights = family_notebook.upcoming_highlights
 
 LANGUAGES = sarvam_client.LANGUAGES
 TOKEN_FACTORY_MODELS = sarvam_client.TOKEN_FACTORY_MODELS
@@ -106,10 +116,16 @@ def load_contacts() -> list[dict[str, str]]:
         data = json.loads(CONTACTS_FILE.read_text(encoding="utf-8"))
         if isinstance(data, list):
             return [
-                {"name": str(c.get("name", "")).strip(), "phone": str(c.get("phone", "")).strip()}
+                {
+                    "name": str(c.get("name", "")).strip(),
+                    "phone": str(c.get("phone", "")).strip(),
+                    "memory_note": str(c.get("memory_note", "")).strip(),
+                    "cadence": str(c.get("cadence") or "No reminder"),
+                    "last_called": str(c.get("last_called") or "").strip(),
+                }
                 for c in data
-                if str(c.get("name", "")).strip() and str(c.get("phone", "")).strip()
-            ][:4]
+                if str(c.get("name", "")).strip()
+            ][:20]
     except (OSError, ValueError):
         pass
     return []
@@ -169,6 +185,9 @@ def init_state() -> None:
     st.session_state.setdefault("last_q_audio_sig", None)
     st.session_state.setdefault("q_draft", "")
     st.session_state.setdefault("family_contacts", load_contacts())
+    st.session_state.setdefault("family_events", [])
+    st.session_state.setdefault("wish_result", None)
+    st.session_state.setdefault("wish_audio", None)
 
 
 def reset_all() -> None:
@@ -186,6 +205,8 @@ def reset_all() -> None:
     st.session_state.qa_history = []
     st.session_state.last_q_audio_sig = None
     st.session_state.q_draft = ""
+    st.session_state.wish_result = None
+    st.session_state.wish_audio = None
 
 
 def get_configured_secret(name: str, placeholder: str = "") -> str:
@@ -366,12 +387,21 @@ with st.sidebar:
                 new_phone = st.text_input("Phone", placeholder="e.g., 9876543210")
                 if st.form_submit_button("Save Contact", width="stretch"):
                     if new_name.strip() and len(re.sub(r"\D", "", new_phone)) >= 10:
-                        contacts.append({"name": new_name.strip(), "phone": new_phone.strip()})
+                        contacts.append(
+                            {
+                                "name": new_name.strip(),
+                                "phone": new_phone.strip(),
+                                "memory_note": "",
+                                "cadence": "No reminder",
+                                "last_called": "",
+                            }
+                        )
                         save_contacts(contacts)
                         st.success(f"Saved {new_name.strip()}!")
                         st.rerun()
                     else:
                         st.warning("Enter a name and a valid phone number.")
+        st.caption("Tip: Tap **🎂 Birthdays & Calls** on the main screen for memory notes, call schedules, and phone calendar reminders.")
 
     st.divider()
     with st.expander("☎️ Voice Agent (Samvaad)"):
@@ -610,6 +640,32 @@ st.markdown(
     .st-key-btn_voice_letter button:hover {{
         background: #fbcfe8 !important;
     }}
+    .st-key-btn_reminders button {{
+        background: #ecfdf5 !important;
+        color: #065f46 !important;
+        border: 2px solid #10b981 !important;
+    }}
+    .st-key-btn_reminders button:hover {{
+        background: #d1fae5 !important;
+    }}
+    .gs-reminder-card {{
+        background: #f0fdf4;
+        color: #14532d;
+        border: 2px solid #16a34a;
+        border-radius: 16px;
+        padding: 1rem 1.25rem;
+        margin: 0.7rem 0;
+        font-size: {sizes["body"]};
+        line-height: 1.55;
+    }}
+    .gs-contact-card {{
+        background: #fff8eb;
+        color: #231914;
+        border: 2px solid #e7cfb0;
+        border-radius: 16px;
+        padding: 1rem 1.2rem;
+        margin: 0.65rem 0;
+    }}
     textarea, input {{
         font-family: 'Nunito', 'Noto Sans Devanagari', sans-serif !important;
         font-size: 1.08rem !important;
@@ -697,10 +753,24 @@ def synthesize_audio_safe(
         return None, f"{notice} {err_note}".strip() if notice else err_note
 
 
+# Gentle home-screen reminder banner when any birthday, anniversary, or call is due
+highlights = upcoming_highlights(st.session_state.family_contacts, st.session_state.family_events)
+if highlights and st.session_state.mode != "reminders":
+    lines_html = "".join(
+        f"<div>• <strong>{html.escape(item['text'])}</strong>"
+        + (f" <em>({html.escape(item['note'])})</em>" if item["note"] else "")
+        + "</div>"
+        for item in highlights[:3]
+    )
+    st.markdown(
+        f'<div class="gs-reminder-card"><strong>🔔 Gentle family reminders:</strong>{lines_html}</div>',
+        unsafe_allow_html=True,
+    )
+
 # Step 1: Choose a sample paper, upload one, OR tap Other Help for anything else
 st.markdown('<div class="gs-step">1. How can I help you today?</div>', unsafe_allow_html=True)
 st.markdown(
-    '<div class="gs-hint">Tap a sample paper, <strong>Other Help</strong> for everyday doubts, or <strong>Voice Letter</strong> to message family.</div>',
+    '<div class="gs-hint">Tap a sample paper, <strong>Other Help</strong>, <strong>Voice Letter</strong>, or <strong>Birthdays & Calls</strong>.</div>',
     unsafe_allow_html=True,
 )
 
@@ -720,10 +790,10 @@ for col, (label, text) in zip(row1 + row2, sample_items):
             st.session_state.q_draft = ""
             st.rerun()
 
-mode_col1, mode_col2 = st.columns(2)
+mode_col1, mode_col2, mode_col3 = st.columns(3)
 with mode_col1:
     if st.button(
-        "💬 Other Help (Ask Anything)",
+        "💬 Other Help",
         key="btn_other_help",
         type="primary" if st.session_state.mode == "other" else "secondary",
         width="stretch",
@@ -737,7 +807,7 @@ with mode_col1:
         st.rerun()
 with mode_col2:
     if st.button(
-        "💌 Voice Letter to Family",
+        "💌 Voice Letter",
         key="btn_voice_letter",
         type="primary" if st.session_state.mode == "letter" else "secondary",
         width="stretch",
@@ -749,8 +819,272 @@ with mode_col2:
         st.session_state.letter_result = None
         st.session_state.qa_history = []
         st.rerun()
+with mode_col3:
+    if st.button(
+        "🎂 Birthdays & Calls",
+        key="btn_reminders",
+        type="primary" if st.session_state.mode == "reminders" else "secondary",
+        width="stretch",
+    ):
+        st.session_state.mode = "reminders"
+        st.session_state.result = None
+        st.session_state.safety = None
+        st.session_state.summary_audio = None
+        st.session_state.letter_result = None
+        st.session_state.qa_history = []
+        st.rerun()
 
-if st.session_state.mode == "letter":
+if st.session_state.mode == "reminders":
+    st.markdown('<div class="gs-step">2. Family Memory & Call Reminder Notebook</div>', unsafe_allow_html=True)
+    st.markdown(
+        '<div class="gs-hint">Remember every loved one with a short note, log birthdays and anniversaries, set gentle call reminders, and save them straight to your phone calendar.</div>',
+        unsafe_allow_html=True,
+    )
+
+    tab_people, tab_dates, tab_backup = st.tabs(
+        ["📞 People & Call Reminders", "🎂 Birthdays & Anniversaries", "📅 Calendar & Backup"]
+    )
+
+    with tab_people:
+        with st.form("notebook_add_contact", clear_on_submit=True):
+            c1, c2 = st.columns(2)
+            with c1:
+                nb_name = st.text_input("Name", placeholder="e.g., Meena Mausi")
+            with c2:
+                nb_phone = st.text_input("Phone number (optional)", placeholder="e.g., 9876543210")
+            nb_note = st.text_input(
+                "One-line note to remember them by",
+                placeholder="e.g., Loves Udaipur chai, daughter just started college in Pune",
+            )
+            nb_cadence = st.selectbox("Remind me to call", list(CALL_CADENCES.keys()), index=1)
+            if st.form_submit_button("➕ Save Person & Reminder", width="stretch"):
+                if nb_name.strip():
+                    st.session_state.family_contacts.append(
+                        {
+                            "name": nb_name.strip(),
+                            "phone": nb_phone.strip(),
+                            "memory_note": nb_note.strip(),
+                            "cadence": nb_cadence,
+                            "last_called": "",
+                        }
+                    )
+                    save_contacts(st.session_state.family_contacts)
+                    st.success(f"Saved {nb_name.strip()}!")
+                    st.rerun()
+                else:
+                    st.warning("Please enter a name.")
+
+        nb_contacts: list[dict[str, str]] = st.session_state.family_contacts
+        if not nb_contacts:
+            st.info("Add your first family member or friend above to remember them and get gentle call reminders.")
+        for idx, contact in enumerate(list(nb_contacts)):
+            status = call_reminder_status(
+                str(contact.get("cadence") or "No reminder"),
+                contact.get("last_called"),
+            )
+            badge_color = "#dc2626" if status["overdue"] else ("#d97706" if status["due_today"] else "#15803d")
+            mem_line = (
+                f'<div style="margin-top:0.25rem;color:#4a372c;"><em>Remember:</em> {html.escape(contact["memory_note"])}</div>'
+                if contact.get("memory_note")
+                else ""
+            )
+            last_str = f"Last called: {contact['last_called']}" if contact.get("last_called") else "Not marked called yet"
+            st.markdown(
+                f'<div class="gs-contact-card">'
+                f'<div style="font-size:1.18rem;font-weight:800;">{html.escape(contact["name"])}</div>'
+                f'{mem_line}'
+                f'<div style="margin-top:0.35rem;font-weight:700;color:{badge_color};">🔔 {html.escape(status["label"])}</div>'
+                f'<div style="font-size:0.9rem;color:#574337;margin-top:0.15rem;">{html.escape(last_str)} · {html.escape(contact.get("cadence") or "No reminder")}</div>'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            b_cols = st.columns(4)
+            with b_cols[0]:
+                if st.button("✅ Called today", key=f"called_{idx}", width="stretch"):
+                    st.session_state.family_contacts[idx]["last_called"] = date.today().isoformat()
+                    save_contacts(st.session_state.family_contacts)
+                    st.rerun()
+            with b_cols[1]:
+                if contact.get("phone"):
+                    st.link_button("📞 Call", format_tel_href(contact["phone"]), width="stretch")
+            with b_cols[2]:
+                if contact.get("phone"):
+                    wa_hi = quote(f"Namaste {contact['name']}! Thinking of you today, would love to talk.")
+                    st.link_button(
+                        "📲 WhatsApp",
+                        f"https://wa.me/{normalize_phone_digits(contact['phone'])}?text={wa_hi}",
+                        width="stretch",
+                    )
+            with b_cols[3]:
+                if st.button("🗑️ Remove", key=f"nb_del_{idx}", width="stretch"):
+                    st.session_state.family_contacts.pop(idx)
+                    save_contacts(st.session_state.family_contacts)
+                    st.rerun()
+
+    with tab_dates:
+        with st.form("notebook_add_event", clear_on_submit=True):
+            ec1, ec2 = st.columns(2)
+            with ec1:
+                ev_type = st.selectbox("Occasion", EVENT_TYPES)
+                ev_month_name = st.selectbox("Month", MONTH_NAMES, index=date.today().month - 1)
+            with ec2:
+                ev_person = st.text_input("Person or couple name", placeholder="e.g., Rohan (Grandson)")
+                ev_day = st.number_input("Day", min_value=1, max_value=31, value=date.today().day)
+            ev_note = st.text_input("One-line memory / gift idea (optional)", placeholder="e.g., Loves mango cake")
+            ev_phone = st.text_input("Phone number (optional)", placeholder="e.g., 9876543210")
+            if st.form_submit_button("🎉 Save Special Date", width="stretch"):
+                if ev_person.strip():
+                    st.session_state.family_events.append(
+                        {
+                            "event_type": ev_type,
+                            "person": ev_person.strip(),
+                            "month": MONTH_NAMES.index(ev_month_name) + 1,
+                            "day": int(ev_day),
+                            "note": ev_note.strip(),
+                            "phone": ev_phone.strip(),
+                        }
+                    )
+                    st.success(f"Saved {ev_type} for {ev_person.strip()}!")
+                    st.rerun()
+                else:
+                    st.warning("Please enter a name.")
+
+        nb_events: list[dict[str, Any]] = st.session_state.family_events
+        if not nb_events:
+            st.info("Log birthdays and anniversaries above so you never forget to call and send blessings.")
+        sorted_events = sorted(
+            enumerate(nb_events),
+            key=lambda pair: days_until_annual_event(int(pair[1]["month"]), int(pair[1]["day"])),
+        )
+        for idx, ev in sorted_events:
+            days_left = days_until_annual_event(int(ev["month"]), int(ev["day"]))
+            when = "🎉 TODAY!" if days_left == 0 else ("⏰ Tomorrow!" if days_left == 1 else f"In {days_left} days")
+            month_str = MONTH_NAMES[int(ev["month"]) - 1]
+            ev_note_html = (
+                f'<div style="color:#4a372c;"><em>Note:</em> {html.escape(ev["note"])}</div>'
+                if ev.get("note")
+                else ""
+            )
+            st.markdown(
+                f'<div class="gs-contact-card">'
+                f'<div style="font-size:1.15rem;font-weight:800;">{html.escape(ev["event_type"])}: {html.escape(ev["person"])}</div>'
+                f'<div style="font-weight:700;color:#b45309;">{month_str} {int(ev["day"])} · {when}</div>'
+                f'{ev_note_html}'
+                f'</div>',
+                unsafe_allow_html=True,
+            )
+            ec_cols = st.columns(3)
+            with ec_cols[0]:
+                if st.button("✨ Write Warm Wish", key=f"wish_{idx}", width="stretch"):
+                    wish_prompt = (
+                        f"Write a short, warm, loving {ev['event_type']} wish for {ev['person']}."
+                        + (f" Personal detail: {ev['note']}." if ev.get("note") else "")
+                    )
+                    with st.spinner(f"Writing warm wish in {language_label.split(' ')[0]}..."):
+                        try:
+                            wish = help_with_anything(
+                                user_request=wish_prompt,
+                                language_label=language_label,
+                                model_label=model_label,
+                                api_key=active_key or None,
+                            )
+                            wish_audio, _ = synthesize_audio_safe(
+                                text=wish["spoken_summary"],
+                                language_code=lang_cfg["code"],
+                                speaker=speaker,
+                                pace=pace,
+                                api_key=active_key or None,
+                            )
+                            st.session_state.wish_result = {
+                                "person": ev["person"],
+                                "phone": ev.get("phone", ""),
+                                "wish": wish,
+                            }
+                            st.session_state.wish_audio = wish_audio
+                            st.rerun()
+                        except SarvamError as exc:
+                            st.error(str(exc))
+            with ec_cols[1]:
+                if ev.get("phone"):
+                    st.link_button("📞 Call", format_tel_href(ev["phone"]), width="stretch")
+            with ec_cols[2]:
+                if st.button("🗑️ Remove", key=f"ev_del_{idx}", width="stretch"):
+                    st.session_state.family_events.pop(idx)
+                    st.rerun()
+
+        if st.session_state.get("wish_result"):
+            wr = st.session_state.wish_result
+            wdata = wr["wish"]
+            wish_msg = f"{wdata['headline']}\n" + "\n".join(wdata["simple_points"][:2])
+            st.markdown(
+                f'<div class="gs-cream-card">'
+                f'<span class="gs-badge">Blessing for {html.escape(wr["person"])}</span>'
+                f'<div class="gs-headline">{html.escape(wdata["headline"])}</div>'
+                + "".join(f'<div class="gs-point">{html.escape(p)}</div>' for p in wdata["simple_points"])
+                + '</div>',
+                unsafe_allow_html=True,
+            )
+            if st.session_state.get("wish_audio"):
+                st.audio(st.session_state.wish_audio, format="audio/wav")
+            wa_target = normalize_phone_digits(wr["phone"]) if wr.get("phone") else ""
+            st.link_button(
+                f"📲 Send Wish to {wr['person']} on WhatsApp",
+                f"https://wa.me/{wa_target}?text={quote(wish_msg)}",
+                width="stretch",
+            )
+
+    with tab_backup:
+        st.caption(
+            "Download a calendar file to get real notifications on your phone or Google Calendar "
+            "even when GharSaathi is closed."
+        )
+        has_any = bool(st.session_state.family_contacts or st.session_state.family_events)
+        if has_any:
+            ics_data = build_ics_calendar(
+                st.session_state.family_contacts,
+                st.session_state.family_events,
+            )
+            st.download_button(
+                "📅 Download Phone Calendar Reminders (.ics)",
+                data=ics_data,
+                file_name="gharsaathi_family_reminders.ics",
+                mime="text/calendar",
+                width="stretch",
+            )
+        else:
+            st.info("Add at least one contact with a call reminder or one birthday/anniversary first.")
+
+        st.divider()
+        st.caption("Private backup: your notebook stays in this browser session only. Save a copy to reload anytime.")
+        backup_payload = json.dumps(
+            {
+                "contacts": st.session_state.family_contacts,
+                "events": st.session_state.family_events,
+            },
+            ensure_ascii=False,
+            indent=2,
+        )
+        st.download_button(
+            "💾 Export Private Notebook Backup (.json)",
+            data=backup_payload,
+            file_name="gharsaathi_notebook.json",
+            mime="application/json",
+            width="stretch",
+        )
+        uploaded_backup = st.file_uploader("Restore a saved notebook backup (.json)", type=["json"], key="nb_restore")
+        if uploaded_backup is not None and st.button("📥 Load Backup File", width="stretch"):
+            try:
+                loaded = json.loads(uploaded_backup.getvalue().decode("utf-8"))
+                if isinstance(loaded.get("contacts"), list):
+                    st.session_state.family_contacts = loaded["contacts"][:20]
+                    save_contacts(st.session_state.family_contacts)
+                if isinstance(loaded.get("events"), list):
+                    st.session_state.family_events = loaded["events"][:50]
+                st.success("Notebook restored!")
+                st.rerun()
+            except (ValueError, UnicodeDecodeError, AttributeError) as exc:
+                st.error(f"Could not read backup file: {exc}")
+elif st.session_state.mode == "letter":
     st.markdown('<div class="gs-step">2. Speak a message for your family</div>', unsafe_allow_html=True)
     st.markdown(
         '<div class="gs-hint">Talk naturally. GharSaathi cleans up pauses, fixes dates and numbers, and prepares a neat WhatsApp letter (with an English copy for grandkids!).</div>',

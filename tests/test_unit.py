@@ -8,11 +8,13 @@ from __future__ import annotations
 
 import sys
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+import family_notebook as fn
 import sarvam_client as sc
 
 
@@ -158,6 +160,53 @@ class TestSarvamClientHelpers(unittest.TestCase):
         sent_payload = mock_post.call_args.kwargs["json"]
         self.assertEqual(sent_payload["model"], "gemma4")
         self.assertNotIn("reasoning_effort", sent_payload)
+
+
+class TestFamilyNotebook(unittest.TestCase):
+    def test_days_until_annual_event_handles_today_and_wraparound(self) -> None:
+        ref = date(2026, 12, 26)
+        self.assertEqual(fn.days_until_annual_event(12, 26, today=ref), 0)
+        self.assertEqual(fn.days_until_annual_event(12, 27, today=ref), 1)
+        self.assertEqual(fn.days_until_annual_event(1, 5, today=ref), 10)
+
+    def test_days_until_annual_event_handles_leap_day(self) -> None:
+        ref = date(2026, 2, 27)
+        self.assertEqual(fn.days_until_annual_event(2, 29, today=ref), 1)
+
+    def test_call_reminder_status_overdue_due_and_upcoming(self) -> None:
+        ref = date(2026, 12, 26)
+        overdue = fn.call_reminder_status("Every week", "2026-12-15", today=ref)
+        self.assertTrue(overdue["overdue"])
+        self.assertIn("4 days", overdue["label"])
+
+        due_today = fn.call_reminder_status("Every week", "2026-12-19", today=ref)
+        self.assertTrue(due_today["due_today"])
+
+        upcoming = fn.call_reminder_status("Every month", "2026-12-20", today=ref)
+        self.assertFalse(upcoming["overdue"])
+        self.assertEqual(upcoming["days_until_due"], 24)
+
+    def test_upcoming_highlights_surfaces_due_calls_and_birthdays(self) -> None:
+        ref = date(2026, 12, 26)
+        contacts = [{"name": "Meena Mausi", "cadence": "Every week", "last_called": "2026-12-10", "memory_note": "Loves chai"}]
+        events = [{"event_type": "🎂 Birthday", "person": "Rohan", "month": 12, "day": 28, "note": "Mango cake"}]
+        items = fn.upcoming_highlights(contacts, events, today=ref, within_days=14)
+        self.assertEqual(len(items), 2)
+        self.assertEqual(items[0]["kind"], "call")
+        self.assertIn("Rohan", items[1]["text"])
+
+    def test_build_ics_calendar_exports_valid_recurring_events(self) -> None:
+        ics = fn.build_ics_calendar(
+            contacts=[{"name": "Dadi", "phone": "9876543210", "memory_note": "Evening tea", "cadence": "Every week", "last_called": "2026-12-20"}],
+            events=[{"event_type": "💍 Anniversary", "person": "Nana & Nani", "month": 1, "day": 15, "note": "Send flowers", "phone": ""}],
+            today=date(2026, 12, 26),
+        )
+        self.assertIn("BEGIN:VCALENDAR", ics)
+        self.assertIn("RRULE:FREQ=YEARLY", ics)
+        self.assertIn("RRULE:FREQ=WEEKLY;INTERVAL=1", ics)
+        self.assertIn("Nana & Nani", ics)
+        self.assertIn("Evening tea", ics)
+        self.assertIn("END:VCALENDAR", ics)
 
 
 if __name__ == "__main__":
