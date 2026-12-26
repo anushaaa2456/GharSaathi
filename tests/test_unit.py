@@ -9,6 +9,7 @@ from __future__ import annotations
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import MagicMock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
@@ -123,6 +124,40 @@ class TestSarvamClientHelpers(unittest.TestCase):
         self.assertIn("Anusha (9876543210)", spec["trusted_family_contacts"])
         self.assertIn("1,420", spec["latest_document_note"])
         self.assertGreaterEqual(len(spec["skills"]), 3)
+
+    def test_post_with_retry_retries_transient_503(self) -> None:
+        fail_resp = MagicMock(status_code=503)
+        ok_resp = MagicMock(status_code=200)
+        with patch.object(sc.requests, "post", side_effect=[fail_resp, ok_resp]) as mock_post, patch.object(
+            sc.time, "sleep"
+        ):
+            result = sc._post_with_retry("https://example.com", retries=2, backoff=0.01)
+        self.assertIs(result, ok_resp)
+        self.assertEqual(mock_post.call_count, 2)
+
+    def test_answer_followup_question_uses_selected_token_factory_model(self) -> None:
+        fake_resp = MagicMock(status_code=200, ok=True)
+        fake_resp.json.return_value = {
+            "choices": [
+                {
+                    "message": {"content": '{"answer": "Morning only.", "hindi_backup": "सुबह।"}'},
+                    "finish_reason": "stop",
+                }
+            ]
+        }
+        with patch.object(sc, "get_api_key", return_value="sk_test"), patch.object(
+            sc, "_post_with_retry", return_value=fake_resp
+        ) as mock_post:
+            out = sc.answer_followup_question(
+                original_text="Take Telma 40mg once daily after breakfast.",
+                question="When should I take it?",
+                language_label="English (Simple)",
+                model_label="Gemma 4 31B (Token Factory)",
+            )
+        self.assertEqual(out["answer"], "Morning only.")
+        sent_payload = mock_post.call_args.kwargs["json"]
+        self.assertEqual(sent_payload["model"], "gemma4")
+        self.assertNotIn("reasoning_effort", sent_payload)
 
 
 if __name__ == "__main__":

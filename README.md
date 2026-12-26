@@ -100,7 +100,7 @@ streamlit run app.py
 
 ## Project Structure
 - `app.py`: Grandparent-friendly Streamlit UI, main-screen language picker, Scam Shield banners, Voice Letter mode, Other Help mode, Family Voice setup, and Call/WhatsApp Family helper
-- `sarvam_client.py`: Clean REST wrapper for 9 Sarvam AI products with retry/backoff, abbreviation expansion, and JSON/null-content guards
+- `sarvam_client.py`: Clean REST wrapper for all 11 Sarvam AI ecosystem products (9 direct REST APIs, Samvaad deployments check, Cowork spec builder) with retry/backoff, abbreviation expansion, and JSON/null-content guards
 - `.streamlit/config.toml`: Warm cream light theme configuration
 - `test_sarvam.py`: Live CLI smoke test for Prism, Mayura, Sarvam 105B, and Bulbul
 - `tests/test_unit.py`: Fast offline unit tests for helpers and parsers

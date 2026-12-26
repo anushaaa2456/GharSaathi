@@ -534,6 +534,7 @@ def answer_followup_question(
     original_text: str,
     question: str,
     language_label: str = "Mewari (मेवाड़ी · Experimental)",
+    model_label: str = "Sarvam 105B (Default)",
     api_key: str | None = None,
 ) -> dict[str, str]:
     """Answer a grandparent's spoken/typed question strictly from the document."""
@@ -554,26 +555,20 @@ Return ONLY valid JSON:
   "hindi_backup": "Short simple Hindi version in Devanagari"
 }}"""
 
-    payload = {
-        "model": "sarvam-105b",
-        "messages": [
-            {"role": "system", "content": system_prompt},
-            {
-                "role": "user",
-                "content": f"Document:\n{original_text.strip()[:3000]}\n\nGrandparent's question: {question.strip()}",
-            },
-        ],
-        "reasoning_effort": "none",
-        "temperature": 0.3,
-        "max_tokens": 1200,
-    }
+    payload = _build_chat_payload(
+        model_label=model_label,
+        system_prompt=system_prompt,
+        user_content=f"Document:\n{original_text.strip()[:3000]}\n\nGrandparent's question: {question.strip()}",
+        temperature=0.3,
+        max_tokens=1200,
+    )
     response = _post_with_retry(
         f"{BASE_URL}/v2/chat/completions",
         headers=_headers(key),
         json=payload,
         timeout=60,
     )
-    _raise_for_api_error(response, "Sarvam 105B Q&A")
+    _raise_for_api_error(response, f"{model_label} Q&A")
 
     content = _extract_message_text(response.json())
     parsed = _extract_json(content)

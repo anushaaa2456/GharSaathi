@@ -5,6 +5,7 @@ Track 6: Call Family More | Sarvam Year-End Hackathon 2026
 
 from __future__ import annotations
 
+import hashlib
 import html
 import importlib
 import json
@@ -85,11 +86,21 @@ TEXT_SIZES: dict[str, dict[str, str]] = {
 }
 
 CONTACTS_FILE = Path(__file__).parent / "family_contacts.json"
+PERSIST_LOCAL_CONTACTS = os.getenv("GHARSAATHI_LOCAL_CONTACTS", "") == "1"
+
+
+def audio_signature(audio_bytes: bytes) -> str:
+    """Stable collision-safe SHA-256 signature for deduplicating recorded audio."""
+    return hashlib.sha256(audio_bytes).hexdigest()
 
 
 def load_contacts() -> list[dict[str, str]]:
-    """Load saved family contacts from local disk (gitignored for privacy)."""
-    if not CONTACTS_FILE.exists():
+    """Load saved contacts only when local disk persistence is explicitly opted in.
+
+    On public hosted apps (e.g., Streamlit Cloud), contacts stay strictly in the
+    visitor's own browser session so phone numbers are never shared across users.
+    """
+    if not PERSIST_LOCAL_CONTACTS or not CONTACTS_FILE.exists():
         return []
     try:
         data = json.loads(CONTACTS_FILE.read_text(encoding="utf-8"))
@@ -105,7 +116,9 @@ def load_contacts() -> list[dict[str, str]]:
 
 
 def save_contacts(contacts: list[dict[str, str]]) -> None:
-    """Persist family contacts locally on this device (graceful on read-only hosts)."""
+    """Persist family contacts to local disk only when explicitly opted in."""
+    if not PERSIST_LOCAL_CONTACTS:
+        return
     try:
         CONTACTS_FILE.write_text(json.dumps(contacts, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError:
@@ -151,6 +164,7 @@ def init_state() -> None:
     st.session_state.setdefault("result", None)
     st.session_state.setdefault("safety", None)
     st.session_state.setdefault("summary_audio", None)
+    st.session_state.setdefault("voice_notice", "")
     st.session_state.setdefault("qa_history", [])
     st.session_state.setdefault("last_q_audio_sig", None)
     st.session_state.setdefault("q_draft", "")
@@ -168,23 +182,29 @@ def reset_all() -> None:
     st.session_state.result = None
     st.session_state.safety = None
     st.session_state.summary_audio = None
+    st.session_state.voice_notice = ""
     st.session_state.qa_history = []
     st.session_state.last_q_audio_sig = None
     st.session_state.q_draft = ""
 
 
-def get_configured_api_key() -> str:
-    """Read SARVAM_API_KEY from environment (.env) or Streamlit Cloud secrets."""
-    key = os.getenv("SARVAM_API_KEY", "").strip()
-    if key and key != "your_sarvam_api_key_here":
-        return key
+def get_configured_secret(name: str, placeholder: str = "") -> str:
+    """Read a secret from environment (.env) or Streamlit Cloud secrets."""
+    val = os.getenv(name, "").strip()
+    if val and val != placeholder:
+        return val
     try:
-        secret_key = str(st.secrets.get("SARVAM_API_KEY", "")).strip()
-        if secret_key and secret_key != "your_sarvam_api_key_here":
-            return secret_key
+        secret_val = str(st.secrets.get(name, "")).strip()
+        if secret_val and secret_val != placeholder:
+            return secret_val
     except Exception:
         pass
     return ""
+
+
+def get_configured_api_key() -> str:
+    """Read SARVAM_API_KEY from environment (.env) or Streamlit Cloud secrets."""
+    return get_configured_secret("SARVAM_API_KEY", placeholder="your_sarvam_api_key_here")
 
 
 init_state()
@@ -268,8 +288,11 @@ with st.sidebar:
                         )
                         st.session_state.family_voice_id = created["voice_id"]
                         st.session_state.family_voice_name = created["name"]
-                        st.session_state.saved_voices.append(created)
-                        st.success(f"Saved voice: {created['name']}!")
+                        existing_ids = {v.get("voice_id") for v in st.session_state.saved_voices}
+                        if created["voice_id"] not in existing_ids:
+                            st.session_state.saved_voices.append(created)
+                        st.success(f"Saved and selected voice: {created['name']}!")
+                        st.rerun()
                     except SarvamError as exc:
                         st.error(str(exc))
 
@@ -287,8 +310,21 @@ with st.sidebar:
         if st.session_state.saved_voices:
             voice_options = {"Default Bulbul voice": ""}
             for v in st.session_state.saved_voices:
-                voice_options[f"{v['name']} (Family)"] = v["voice_id"]
-            chosen_voice_label = st.selectbox("Active playback voice", list(voice_options.keys()))
+                vid = v.get("voice_id", "")
+                if vid:
+                    voice_options[f"{v.get('name') or vid} (Family)"] = vid
+            option_labels = list(voice_options.keys())
+            option_ids = list(voice_options.values())
+            current_idx = (
+                option_ids.index(st.session_state.family_voice_id)
+                if st.session_state.family_voice_id in option_ids
+                else 0
+            )
+            chosen_voice_label = st.selectbox(
+                "Active playback voice",
+                option_labels,
+                index=current_idx,
+            )
             st.session_state.family_voice_id = voice_options[chosen_voice_label]
             st.session_state.family_voice_name = (
                 chosen_voice_label if st.session_state.family_voice_id else ""
@@ -309,7 +345,10 @@ with st.sidebar:
 
     contacts: list[dict[str, str]] = st.session_state.family_contacts
     with st.expander("👨‍👩‍👧 Trusted Family Contacts"):
-        st.caption("Saved only on this device (never uploaded to GitHub).")
+        if PERSIST_LOCAL_CONTACTS:
+            st.caption("Saved only on this device (never uploaded to GitHub).")
+        else:
+            st.caption("Private to this browser session only (never shared with other visitors or uploaded to GitHub).")
         if contacts:
             for i, contact in enumerate(list(contacts)):
                 c_name, c_del = st.columns([3, 1])
@@ -337,8 +376,8 @@ with st.sidebar:
     st.divider()
     with st.expander("☎️ Voice Agent (Samvaad)"):
         st.caption("Connect your Sarvam Samvaad workspace to view deployed phone-call agents.")
-        org_id_in = st.text_input("Org ID", value=os.getenv("SARVAM_ORG_ID", ""), placeholder="org_...")
-        ws_id_in = st.text_input("Workspace ID", value=os.getenv("SARVAM_WORKSPACE_ID", ""), placeholder="ws_...")
+        org_id_in = st.text_input("Org ID", value=get_configured_secret("SARVAM_ORG_ID"), placeholder="org_...")
+        ws_id_in = st.text_input("Workspace ID", value=get_configured_secret("SARVAM_WORKSPACE_ID"), placeholder="ws_...")
         if st.button("Check Deployed Voice Agents", width="stretch"):
             try:
                 agents = list_voice_agent_deployments(org_id_in, ws_id_in, api_key=active_key or None)
@@ -626,31 +665,36 @@ def synthesize_audio_safe(
     speaker: str,
     pace: float,
     api_key: str | None,
-) -> bytes | None:
-    """Use saved Content Studio family voice if chosen, falling back gracefully to Bulbul v3."""
+) -> tuple[bytes | None, str]:
+    """Use saved Content Studio family voice if chosen, falling back visibly to Bulbul v3."""
     if not text.strip():
-        return None
+        return None, ""
+    notice = ""
     cloned_id = st.session_state.get("family_voice_id", "").strip()
     if cloned_id:
+        cloned_name = st.session_state.get("family_voice_name") or "Family Voice"
         try:
-            return synthesize_with_cloned_voice(
+            audio = synthesize_with_cloned_voice(
                 text=text,
                 voice_id=cloned_id,
                 language_code=language_code,
                 api_key=api_key,
             )
-        except SarvamError:
-            pass
+            return audio, ""
+        except SarvamError as exc:
+            notice = f"{cloned_name} could not speak ({exc}). Using default Bulbul voice instead."
     try:
-        return synthesize_speech(
+        audio = synthesize_speech(
             text=text,
             language_code=language_code,
             speaker=speaker,
             pace=pace,
             api_key=api_key,
         )
-    except SarvamError:
-        return None
+        return audio, notice
+    except SarvamError as exc:
+        err_note = f"Voice playback is unavailable right now ({exc}). Please read the large-print card below."
+        return None, f"{notice} {err_note}".strip() if notice else err_note
 
 
 # Step 1: Choose a sample paper, upload one, OR tap Other Help for anything else
@@ -715,7 +759,7 @@ if st.session_state.mode == "letter":
     letter_audio = st.audio_input("Tap to speak your family letter", key="voice_letter_mic")
     if letter_audio is not None:
         l_bytes = letter_audio.getvalue()
-        l_sig = (len(l_bytes), hash(l_bytes[:2048]))
+        l_sig = audio_signature(l_bytes)
         if l_sig != st.session_state.last_letter_audio_sig:
             with st.spinner("Turning your voice into a neat letter..."):
                 try:
@@ -809,7 +853,7 @@ elif st.session_state.mode == "other":
     other_audio = st.audio_input("Tap to speak what you need", key="other_help_mic")
     if other_audio is not None:
         o_bytes = other_audio.getvalue()
-        o_sig = (len(o_bytes), hash(o_bytes[:2048]))
+        o_sig = audio_signature(o_bytes)
         if o_sig != st.session_state.last_other_audio_sig:
             with st.spinner("Listening carefully..."):
                 try:
@@ -858,7 +902,7 @@ elif st.session_state.mode == "other":
                     )
                 with st.spinner("Recording slow, clear voice..."):
                     spoken_full = build_spoken_text(result["spoken_summary"], safety, lang_cfg["code"])
-                    audio = synthesize_audio_safe(
+                    audio, voice_notice = synthesize_audio_safe(
                         text=spoken_full,
                         language_code=lang_cfg["code"],
                         speaker=speaker,
@@ -869,6 +913,7 @@ elif st.session_state.mode == "other":
                 st.session_state.result = result
                 st.session_state.safety = safety
                 st.session_state.summary_audio = audio
+                st.session_state.voice_notice = voice_notice
                 st.session_state.qa_history = []
                 st.session_state.q_draft = ""
                 st.rerun()
@@ -948,7 +993,7 @@ else:
                     )
                 with st.spinner("Recording slow, clear voice..."):
                     spoken_full = build_spoken_text(result["spoken_summary"], safety, lang_cfg["code"])
-                    audio = synthesize_audio_safe(
+                    audio, voice_notice = synthesize_audio_safe(
                         text=spoken_full,
                         language_code=lang_cfg["code"],
                         speaker=speaker,
@@ -959,6 +1004,7 @@ else:
                 st.session_state.result = result
                 st.session_state.safety = safety
                 st.session_state.summary_audio = audio
+                st.session_state.voice_notice = voice_notice
                 st.session_state.qa_history = []
                 st.session_state.q_draft = ""
                 st.rerun()
@@ -975,13 +1021,15 @@ if st.session_state.result:
     st.divider()
 
     # Big Audio Player RIGHT at the top
+    if st.session_state.get("voice_notice"):
+        st.warning(st.session_state["voice_notice"])
     if st.session_state.summary_audio:
         st.markdown(
             '<div class="gs-listen-label">▶️ Tap the Play button below to hear it slowly</div>',
             unsafe_allow_html=True,
         )
         st.audio(st.session_state.summary_audio, format="audio/wav")
-    else:
+    elif not st.session_state.get("voice_notice"):
         st.info("Voice playback is unavailable right now, so please read the large-print card below.")
 
     # Plain-language Safety Banner (no confusing decimals)
@@ -1093,7 +1141,7 @@ if st.session_state.result:
     q_audio = st.audio_input("Tap to speak your question", key="grandparent_mic")
     if q_audio is not None:
         q_bytes = q_audio.getvalue()
-        sig = (len(q_bytes), hash(q_bytes[:2048]))
+        sig = audio_signature(q_bytes)
         if sig != st.session_state.last_q_audio_sig:
             with st.spinner("Listening carefully..."):
                 try:
@@ -1131,10 +1179,11 @@ if st.session_state.result:
                         original_text=st.session_state.doc_text,
                         question=q_text,
                         language_label=language_label,
+                        model_label=model_label,
                         api_key=active_key or None,
                     )
                 with st.spinner("Recording voice reply..."):
-                    q_wav = synthesize_audio_safe(
+                    q_wav, q_voice_notice = synthesize_audio_safe(
                         text=qa["answer"],
                         language_code=lang_cfg["code"],
                         speaker=speaker,
@@ -1142,7 +1191,13 @@ if st.session_state.result:
                         api_key=active_key or None,
                     )
                 st.session_state.qa_history.append(
-                    {"q": q_text.strip(), "a": qa["answer"], "hi": qa["hindi_backup"], "audio": q_wav}
+                    {
+                        "q": q_text.strip(),
+                        "a": qa["answer"],
+                        "hi": qa["hindi_backup"],
+                        "audio": q_wav,
+                        "voice_notice": q_voice_notice,
+                    }
                 )
                 st.session_state.q_draft = ""
                 st.rerun()
@@ -1152,6 +1207,8 @@ if st.session_state.result:
     for turn in reversed(st.session_state.qa_history):
         st.markdown(f"**You asked:** {turn['q']}")
         st.markdown(f'<div class="gs-answer-card">{html.escape(turn["a"])}</div>', unsafe_allow_html=True)
+        if turn.get("voice_notice"):
+            st.caption(f"Note: {turn['voice_notice']}")
         if turn.get("audio"):
             st.audio(turn["audio"], format="audio/wav")
         if lang_cfg["dialect"] == "mewari" and turn.get("hi"):
