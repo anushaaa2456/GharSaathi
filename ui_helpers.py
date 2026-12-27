@@ -76,6 +76,63 @@ QA_EXAMPLE_HINTS: dict[str, str] = {
 }
 
 
+_SCAM_SIGNS = [
+    r"\b(?:share|enter|send|tell)\b[^.\n]{0,40}\b(?:otp|pin|cvv|password)\b",
+    r"https?://\S*(?:kyc|verify|reward|prize|refund)",
+    r"\bblocked?\b[^.\n]{0,40}\b(?:hours?|today|immediately)\b",
+    r"\b(?:lottery|you (?:have )?won)\b",
+    r"\bclick\b[^.\n]{0,20}\b(?:immediately|now)\b",
+]
+
+
+def looks_like_scam(text: str) -> bool:
+    """Offline backup check for when Sarvam Prism cannot be reached."""
+    hits = 0
+    for sentence in re.split(r"(?<=[.!?])\s+|\n", text):
+        # "Never share your OTP" is advice, not a scam sign.
+        if re.search(r"\b(?:never|do not|don't)\b", sentence, flags=re.IGNORECASE):
+            continue
+        hits += sum(bool(re.search(p, sentence, flags=re.IGNORECASE)) for p in _SCAM_SIGNS)
+    return hits >= 2
+
+
+def clean_backup(loaded: Any) -> tuple[list[dict[str, str]] | None, list[dict[str, Any]] | None]:
+    """Validate a restored notebook so a bad file cannot crash the app."""
+    if not isinstance(loaded, dict):
+        raise ValueError("This is not a GharSaathi backup file.")
+    contacts = events = None
+    if isinstance(loaded.get("contacts"), list):
+        contacts = [
+            {
+                key: str(c.get(key) or "").strip()
+                for key in ("name", "phone", "memory_note", "cadence", "last_called")
+            }
+            for c in loaded["contacts"]
+            if isinstance(c, dict) and str(c.get("name") or "").strip()
+        ][:20]
+    if isinstance(loaded.get("events"), list):
+        events = []
+        for e in loaded["events"]:
+            try:
+                month, day = int(e["month"]), int(e["day"])
+                person = str(e["person"]).strip()
+            except (KeyError, TypeError, ValueError):
+                continue
+            if person and 1 <= month <= 12 and 1 <= day <= 31:
+                events.append(
+                    {
+                        "event_type": str(e.get("event_type") or "🌼 Special Day"),
+                        "person": person,
+                        "month": month,
+                        "day": day,
+                        "note": str(e.get("note") or ""),
+                        "phone": str(e.get("phone") or ""),
+                    }
+                )
+        events = events[:50]
+    return contacts, events
+
+
 def audio_signature(audio_bytes: bytes) -> str:
     """Stable collision-safe SHA-256 signature for deduplicating recorded audio."""
     return hashlib.sha256(audio_bytes).hexdigest()
@@ -356,5 +413,14 @@ def build_theme_css(sizes: dict[str, str]) -> str:
     [data-testid="stSidebar"] small, [data-testid="stCaptionContainer"] {{
         color: #574337 !important;
     }}
+    .gs-photo {{
+        background: #ffffff;
+        color: #231914;
+        padding: 0.6rem 0.6rem 0.3rem;
+        margin: 0.8rem 0 0.4rem;
+        box-shadow: 0 6px 16px rgba(60, 30, 15, 0.20);
+        font-size: {sizes["body"]};
+    }}
+    .gs-photo img {{ width: 100%; display: block; margin-bottom: 0.5rem; }}
     </style>
     """

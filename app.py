@@ -5,6 +5,7 @@ Track 6: Call Family More | Sarvam Year-End Hackathon 2026
 
 from __future__ import annotations
 
+import hmac
 import html
 import importlib
 import json
@@ -20,14 +21,15 @@ import streamlit as st
 from dotenv import load_dotenv
 
 import family_notebook
+import memories
 import sarvam_client
 import ui_helpers
 
 # Guard against stale module caches during Streamlit Cloud hot reloads
-if not hasattr(sarvam_client, "TOKEN_FACTORY_MODELS") or not hasattr(
-    sarvam_client, "extract_keyterms"
-):
+if not hasattr(sarvam_client, "place_voice_agent_call"):
     sarvam_client = importlib.reload(sarvam_client)
+if not hasattr(ui_helpers, "clean_backup"):
+    ui_helpers = importlib.reload(ui_helpers)
 
 CALL_CADENCES = family_notebook.CALL_CADENCES
 EVENT_TYPES = family_notebook.EVENT_TYPES
@@ -45,6 +47,8 @@ SarvamError = sarvam_client.SarvamError
 answer_followup_question = sarvam_client.answer_followup_question
 assess_safety_and_urgency = sarvam_client.assess_safety_and_urgency
 build_cowork_agent_spec = sarvam_client.build_cowork_agent_spec
+build_cowork_task_brief = sarvam_client.build_cowork_task_brief
+place_voice_agent_call = sarvam_client.place_voice_agent_call
 create_cloned_voice = sarvam_client.create_cloned_voice
 dictate_message = sarvam_client.dictate_message
 explain_document_for_grandparents = sarvam_client.explain_document_for_grandparents
@@ -63,6 +67,8 @@ load_dotenv()
 SAMPLE_DOCS = ui_helpers.SAMPLE_DOCS
 TEXT_SIZES = ui_helpers.TEXT_SIZES
 audio_signature = ui_helpers.audio_signature
+clean_backup = ui_helpers.clean_backup
+looks_like_scam = ui_helpers.looks_like_scam
 build_spoken_text = ui_helpers.build_spoken_text
 build_theme_css = ui_helpers.build_theme_css
 format_tel_href = ui_helpers.format_tel_href
@@ -142,6 +148,11 @@ def init_state() -> None:
     st.session_state.setdefault("wish_result", None)
     st.session_state.setdefault("wish_audio", None)
     st.session_state.setdefault("model_compare", None)
+    st.session_state.setdefault("memories", [])
+    st.session_state.setdefault("family_bg", "")
+    st.session_state.setdefault("memory_story", "")
+    st.session_state.setdefault("memory_audio", {})
+    st.session_state.setdefault("last_memory_audio_sig", None)
 
 
 def reset_all() -> None:
@@ -251,8 +262,11 @@ with st.sidebar:
         st.caption("Clone a child or grandchild's voice once so elders hear familiar comfort.")
         voice_name_in = st.text_input("Family member name", placeholder="e.g., Anusha")
         voice_clip = st.audio_input("Record 10 to 15 sec sample", key="clone_voice_mic")
+        voice_consent = st.checkbox("This person agreed to have their voice copied")
         if st.button("✨ Save Family Voice", width="stretch"):
-            if not active_key:
+            if not voice_consent:
+                st.warning("Please ask the person first, then tick the box.")
+            elif not active_key:
                 st.warning("Add your Sarvam API key first.")
             elif not voice_name_in.strip():
                 st.warning("Enter a family member name.")
@@ -279,7 +293,9 @@ with st.sidebar:
                     except SarvamError as exc:
                         st.error(str(exc))
 
-        if st.button("🔄 Load Saved Voices", width="stretch"):
+        # The server key's voice library is shared, so public visitors must not list it.
+        can_list = bool(api_key_input.strip()) or PERSIST_LOCAL_CONTACTS
+        if can_list and st.button("🔄 Load Saved Voices", width="stretch"):
             if not active_key:
                 st.warning("Add your Sarvam API key first.")
             else:
@@ -385,7 +401,7 @@ with st.sidebar:
         st.caption("Ready phone-agent prompt: `integrations/voice_agent_prompt.md`.")
 
     with st.expander("🤝 Daily Reminder Agent (Cowork)"):
-        st.caption("Export a personalized agent spec for Sarvam Cowork (`indus.sarvam.ai/indus`).")
+        st.caption("Make a daily reminder task for Sarvam Cowork (`indus.sarvam.ai/indus`).")
         last_note = ""
         if st.session_state.get("result"):
             last_note = st.session_state.result.get("family_whatsapp_summary", "")
@@ -395,12 +411,13 @@ with st.sidebar:
             last_summary=last_note,
         )
         st.download_button(
-            "📥 Export Cowork Agent Spec",
-            data=json.dumps(cowork_spec, ensure_ascii=False, indent=2),
-            file_name="gharsaathi_cowork_agent.json",
-            mime="application/json",
+            "📥 Download task brief for Cowork",
+            data=build_cowork_task_brief(cowork_spec),
+            file_name="gharsaathi_cowork_task.md",
+            mime="text/markdown",
             width="stretch",
         )
+        st.caption("Open Sarvam Cowork and paste or attach this file.")
         st.caption("Skill guide: `integrations/cowork_skill.md`.")
 
     st.divider()
@@ -425,6 +442,14 @@ st.markdown(
 )
 
 # Quick controls strip right on the main screen (1-tap language switch + reset)
+if st.session_state.family_bg:
+    st.markdown(
+        "<style>.stApp{background:linear-gradient(rgba(255,250,240,.84),rgba(255,250,240,.84)),"
+        f"url(data:image/jpeg;base64,{st.session_state.family_bg}) center/cover fixed !important;}}"
+        '[data-testid="stHeader"]{background:transparent;}</style>',
+        unsafe_allow_html=True,
+    )
+
 lang_col, reset_col = st.columns([2.2, 1], vertical_alignment="bottom")
 with lang_col:
     selected_lang = st.selectbox(
@@ -495,74 +520,159 @@ if highlights and st.session_state.mode != "reminders":
         unsafe_allow_html=True,
     )
 
-# Step 1: Choose a sample paper, upload one, OR tap Other Help for anything else
-st.markdown('<div class="gs-step">1. How can I help you today?</div>', unsafe_allow_html=True)
-st.markdown(
-    '<div class="gs-hint">Tap a sample paper, <strong>Other Help</strong>, <strong>Voice Letter</strong>, or <strong>Birthdays & Calls</strong>.</div>',
-    unsafe_allow_html=True,
-)
+# Step 1: one clear menu
+st.markdown('<div class="gs-step">What would you like to do?</div>', unsafe_allow_html=True)
 
-sample_items = list(SAMPLE_DOCS.items())
-row1 = st.columns(2)
-row2 = st.columns(2)
-for col, (label, text) in zip(row1 + row2, sample_items):
+
+def open_mode(mode: str) -> None:
+    st.session_state.mode = mode
+    st.session_state.result = None
+    st.session_state.safety = None
+    st.session_state.summary_audio = None
+    st.session_state.letter_result = None
+    st.session_state.qa_history = []
+
+
+menu = [
+    ("📄 Read a Paper", "paper", "btn_paper"),
+    ("💬 Ask for Help", "other", "btn_other_help"),
+    ("💌 Voice Letter", "letter", "btn_voice_letter"),
+    ("🖼️ Our Memories", "memories", "btn_memories"),
+    ("🎂 Birthdays & Calls", "reminders", "btn_reminders"),
+]
+for col, (label, mode, key) in zip(st.columns(3) + st.columns(2), menu):
     with col:
-        if st.button(label, key=f"sample_{label}", width="stretch"):
-            st.session_state.mode = "paper"
-            st.session_state.doc_text = text
-            st.session_state.result = None
-            st.session_state.safety = None
-            st.session_state.summary_audio = None
-            st.session_state.letter_result = None
-            st.session_state.qa_history = []
-            st.session_state.q_draft = ""
+        st.button(
+            label,
+            key=key,
+            type="primary" if st.session_state.mode == mode else "secondary",
+            width="stretch",
+            on_click=open_mode,
+            args=(mode,),
+        )
+
+if st.session_state.mode == "paper":
+    st.markdown(
+        '<div class="gs-hint">Upload or paste your paper below. Or try an example:</div>',
+        unsafe_allow_html=True,
+    )
+    sample_items = list(SAMPLE_DOCS.items())
+    for col, (label, text) in zip(st.columns(2) + st.columns(2), sample_items):
+        with col:
+            if st.button(label, key=f"sample_{label}", width="stretch"):
+                open_mode("paper")
+                st.session_state.doc_text = text
+                st.session_state.q_draft = ""
+                st.rerun()
+
+if st.session_state.mode == "memories":
+    st.markdown('<div class="gs-step">Our family memories</div>', unsafe_allow_html=True)
+    items: list[dict[str, str]] = st.session_state.memories
+    if not items:
+        st.info("No memories yet. Ask someone in the family to add the first photo below.")
+
+    cols = st.columns(2)
+    for i, m in enumerate(items):
+        with cols[i % 2]:
+            year = f"<div>{html.escape(m['year'])}</div>" if m["year"] else ""
+            st.markdown(
+                f'<div class="gs-photo"><img src="data:image/jpeg;base64,{m["image"]}" alt="{html.escape(m["title"])}">'
+                f'<strong>{html.escape(m["title"])}</strong>{year}<p>{html.escape(m["story"])}</p></div>',
+                unsafe_allow_html=True,
+            )
+            if st.button("🔊 Hear this memory", key=f"hear_{i}", width="stretch"):
+                with st.spinner("Getting the story ready..."):
+                    wav, note = synthesize_audio_safe(
+                        f"{m['title']}. {m['year']}. {m['story']}",
+                        lang_cfg["code"], speaker, pace, active_key or None,
+                    )
+                st.session_state.memory_audio = {"index": i, "wav": wav, "note": note}
+            played = st.session_state.memory_audio
+            if played.get("index") == i:
+                if played.get("wav"):
+                    st.audio(played["wav"], format="audio/wav", autoplay=True)
+                if played.get("note"):
+                    st.caption(played["note"])
+
+    with st.expander("➕ Add a photo or collage (for family members)", expanded=not items):
+        photo = st.file_uploader("Photo or collage", type=["png", "jpg", "jpeg"], key="mem_photo")
+        title = st.text_input("What is this memory?", placeholder="e.g., Dada and Dadi's wedding")
+        year = st.text_input("Year (optional)", placeholder="e.g., 1972")
+        spoken = st.audio_input("Tell the story by voice (optional)", key="mem_mic")
+        if spoken is not None:
+            sig = audio_signature(spoken.getvalue())
+            if sig != st.session_state.last_memory_audio_sig:
+                try:
+                    with st.spinner("Writing down the story..."):
+                        heard = dictate_message(
+                            audio_bytes=spoken.getvalue(),
+                            language_code=lang_cfg["code"],
+                            api_key=active_key or None,
+                        )
+                    st.session_state.memory_story = heard["text"]
+                    st.session_state.last_memory_audio_sig = sig
+                except SarvamError as exc:
+                    st.error(str(exc))
+        story = st.text_area("The story", key="memory_story", max_chars=800)
+
+        def add_memory() -> None:
+            upload = st.session_state.get("mem_photo")
+            if upload is None:
+                st.session_state.memory_msg = "Please choose a photo first."
+            elif len(st.session_state.memories) >= memories.MAX_MEMORIES:
+                st.session_state.memory_msg = "The album is full."
+            else:
+                try:
+                    st.session_state.memories.append(
+                        {
+                            "title": title.strip() or "A memory",
+                            "year": year.strip(),
+                            "story": st.session_state.memory_story.strip(),
+                            "image": memories.shrink_photo(upload.getvalue()),
+                        }
+                    )
+                    st.session_state.memory_story = ""
+                    st.session_state.memory_msg = ""
+                except ValueError as exc:
+                    st.session_state.memory_msg = str(exc)
+
+        st.button("Add to our memories", type="primary", width="stretch", on_click=add_memory)
+        if st.session_state.get("memory_msg"):
+            st.warning(st.session_state.memory_msg)
+
+    with st.expander("🏡 Family photo as background"):
+        bg = st.file_uploader("Choose a family photo", type=["png", "jpg", "jpeg"], key="bg_photo")
+        if bg is not None and st.button("Use this photo", width="stretch"):
+            try:
+                st.session_state.family_bg = memories.shrink_photo(bg.getvalue(), 1600)
+                st.rerun()
+            except ValueError as exc:
+                st.warning(str(exc))
+        if st.session_state.family_bg and st.button("Remove background", width="stretch"):
+            st.session_state.family_bg = ""
             st.rerun()
 
-mode_col1, mode_col2, mode_col3 = st.columns(3)
-with mode_col1:
-    if st.button(
-        "💬 Other Help",
-        key="btn_other_help",
-        type="primary" if st.session_state.mode == "other" else "secondary",
-        width="stretch",
-    ):
-        st.session_state.mode = "other"
-        st.session_state.result = None
-        st.session_state.safety = None
-        st.session_state.summary_audio = None
-        st.session_state.letter_result = None
-        st.session_state.qa_history = []
-        st.rerun()
-with mode_col2:
-    if st.button(
-        "💌 Voice Letter",
-        key="btn_voice_letter",
-        type="primary" if st.session_state.mode == "letter" else "secondary",
-        width="stretch",
-    ):
-        st.session_state.mode = "letter"
-        st.session_state.result = None
-        st.session_state.safety = None
-        st.session_state.summary_audio = None
-        st.session_state.letter_result = None
-        st.session_state.qa_history = []
-        st.rerun()
-with mode_col3:
-    if st.button(
-        "🎂 Birthdays & Calls",
-        key="btn_reminders",
-        type="primary" if st.session_state.mode == "reminders" else "secondary",
-        width="stretch",
-    ):
-        st.session_state.mode = "reminders"
-        st.session_state.result = None
-        st.session_state.safety = None
-        st.session_state.summary_audio = None
-        st.session_state.letter_result = None
-        st.session_state.qa_history = []
-        st.rerun()
-
-if st.session_state.mode == "reminders":
+    with st.expander("💾 Save or open the album"):
+        st.caption("Photos stay only while this page is open. Save the album file to open it again later.")
+        if items or st.session_state.family_bg:
+            st.download_button(
+                "Save album",
+                data=memories.export_album(items, st.session_state.family_bg),
+                file_name="gharsaathi_album.json",
+                mime="application/json",
+                width="stretch",
+            )
+        album = st.file_uploader("Open a saved album", type=["json"], key="album_file")
+        if album is not None and st.button("Open this album", width="stretch"):
+            try:
+                loaded, bg_data = memories.load_album(album.getvalue().decode("utf-8"))
+                st.session_state.memories = loaded
+                st.session_state.family_bg = bg_data
+                st.session_state.memory_audio = {}
+                st.rerun()
+            except (ValueError, UnicodeDecodeError) as exc:
+                st.error(str(exc))
+elif st.session_state.mode == "reminders":
     st.markdown('<div class="gs-step">2. Family Memory & Call Reminder Notebook</div>', unsafe_allow_html=True)
     st.markdown(
         '<div class="gs-hint">Remember every loved one with a short note, log birthdays and anniversaries, set gentle call reminders, and save them straight to your phone calendar.</div>',
@@ -803,11 +913,12 @@ if st.session_state.mode == "reminders":
         if uploaded_backup is not None and st.button("📥 Load Backup File", width="stretch"):
             try:
                 loaded = json.loads(uploaded_backup.getvalue().decode("utf-8"))
-                if isinstance(loaded.get("contacts"), list):
-                    st.session_state.family_contacts = loaded["contacts"][:20]
-                    save_contacts(st.session_state.family_contacts)
-                if isinstance(loaded.get("events"), list):
-                    st.session_state.family_events = loaded["events"][:50]
+                new_contacts, new_events = clean_backup(loaded)
+                if new_contacts is not None:
+                    st.session_state.family_contacts = new_contacts
+                    save_contacts(new_contacts)
+                if new_events is not None:
+                    st.session_state.family_events = new_events
                 st.success("Notebook restored!")
                 st.rerun()
             except (ValueError, UnicodeDecodeError, AttributeError) as exc:
@@ -954,7 +1065,11 @@ elif st.session_state.mode == "other":
                     try:
                         safety = assess_safety_and_urgency(other_text, api_key=active_key or None)
                     except SarvamError:
-                        safety = None
+                        safety = (
+                            {"scam_prob": 1.0, "urgency": "urgent_today", "offline": True}
+                            if looks_like_scam(other_text)
+                            else None
+                        )
                 with st.spinner(f"Preparing easy {language_label.split(' ')[0]} help..."):
                     result = help_with_anything(
                         user_request=other_text,
@@ -1055,7 +1170,11 @@ else:
                     try:
                         safety = assess_safety_and_urgency(doc_text, api_key=active_key or None)
                     except SarvamError:
-                        safety = None
+                        safety = (
+                            {"scam_prob": 1.0, "urgency": "urgent_today", "offline": True}
+                            if looks_like_scam(doc_text)
+                            else None
+                        )
                 with st.spinner("Turning English into simple words..."):
                     translated = translate_text(
                         doc_text,
@@ -1125,7 +1244,7 @@ if st.session_state.result:
                 )
             st.markdown(
                 f'<div class="gs-warn-banner">'
-                f'🚨 STOP! This looks like a FAKE or SCAM message ({scam_pct}% risk).<br>'
+                f'🚨 STOP! This looks like a FAKE or SCAM message{"" if safety.get("offline") else f" ({scam_pct}% risk)"}.<br>'
                 f'Do NOT click any link. Do NOT share your OTP or ATM PIN. Call your family first!'
                 f'{flags_html}'
                 f'</div>',
@@ -1143,9 +1262,14 @@ if st.session_state.result:
             )
         else:
             st.markdown(
-                '<div class="gs-safe-banner">✅ This looks safe and normal. No scam signs found.</div>',
+                '<div class="gs-safe-banner">✅ No scam signs found. If anyone asks for money or an OTP, call your family first.</div>',
                 unsafe_allow_html=True,
             )
+    elif not red_flags:
+        st.markdown(
+            '<div class="gs-amber-banner">⚠️ The scam check could not run. Ask family before paying or clicking anything.</div>',
+            unsafe_allow_html=True,
+        )
     elif red_flags:
         flags_html = "".join(f'<div style="font-weight:600;">• {html.escape(rf)}</div>' for rf in red_flags)
         st.markdown(
@@ -1438,6 +1562,45 @@ st.markdown(
     """,
     unsafe_allow_html=True,
 )
+
+# Voice Agent phone call: shown only when the owner has configured it in Secrets/.env
+call_cfg = {
+    key: get_configured_secret(f"SARVAM_{key}")
+    for key in (
+        "ORG_ID", "WORKSPACE_ID", "AGENT_APP_ID", "AGENT_VERSION",
+        "CONNECTION_ID", "AGENT_PHONE", "CALL_ALLOWLIST", "CALL_PIN",
+    )
+}
+if all(call_cfg.values()):
+    with st.expander("🤖 Get a phone call from GharSaathi"):
+        st.caption("A Sarvam Voice Agent rings an approved family number and talks it through.")
+        allowed = [n.strip() for n in call_cfg["CALL_ALLOWLIST"].split(",") if n.strip()]
+        number = st.selectbox("Number to ring", allowed, format_func=lambda n: f"Number ending {n[-4:]}")
+        pin = st.text_input("Family PIN", type="password")
+        if st.button("📞 Ring this phone now", width="stretch"):
+            if not hmac.compare_digest(pin.encode(), call_cfg["CALL_PIN"].encode()):
+                st.warning("That PIN is not right.")
+            elif time.monotonic() - st.session_state.get("last_call_at", -120.0) < 120:
+                st.warning("A call was just placed. Please wait two minutes.")
+            else:
+                try:
+                    res_now = st.session_state.result or {}
+                    place_voice_agent_call(
+                        org_id=call_cfg["ORG_ID"],
+                        workspace_id=call_cfg["WORKSPACE_ID"],
+                        app_id=call_cfg["AGENT_APP_ID"],
+                        app_version=int(call_cfg["AGENT_VERSION"]),
+                        connection_id=call_cfg["CONNECTION_ID"],
+                        agent_phone=call_cfg["AGENT_PHONE"],
+                        user_phone=number,
+                        language_code=lang_cfg["code"],
+                        paper_summary=res_now.get("family_whatsapp_summary", ""),
+                        api_key=active_key or None,
+                    )
+                    st.session_state.last_call_at = time.monotonic()
+                    st.success("Calling now. Please pick up the phone.")
+                except (SarvamError, ValueError) as exc:
+                    st.error(str(exc))
 
 saved_contacts: list[dict[str, str]] = st.session_state.family_contacts
 if saved_contacts:

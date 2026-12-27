@@ -212,6 +212,11 @@ _ABBREVIATION_PATTERNS: list[tuple[str, str]] = [
 ]
 
 
+def plain_dashes(text: str) -> str:
+    """Swap long dashes in model output for commas, which also read better aloud."""
+    return re.sub(r"[ \t]*\u2014[ \t]*", ", ", text)
+
+
 def expand_common_abbreviations(text: str) -> str:
     """Expand common Indian prescription/bill abbreviations before machine translation."""
     expanded = text
@@ -313,7 +318,7 @@ def _extract_message_text(data: dict[str, Any]) -> str:
 
     content = message.get("content")
     if isinstance(content, str) and content.strip():
-        return content
+        return plain_dashes(content)
 
     finish_reason = choice.get("finish_reason")
     usage = data.get("usage") or {}
@@ -524,7 +529,7 @@ def translate_text(
         if part:
             translated_parts.append(part)
 
-    return "\n".join(translated_parts)
+    return plain_dashes("\n".join(translated_parts))
 
 
 # ---------------------------------------------------------------------------
@@ -771,7 +776,7 @@ def _parse_dictate_response(data: dict[str, Any]) -> dict[str, Any]:
     cleaned = str(data.get("text") or transcript).strip()
     return {
         "transcript": transcript,
-        "text": cleaned,
+        "text": plain_dashes(cleaned),
         "corrections": list(data.get("corrections") or []),
         "model": str(data.get("model") or "dictate-v1"),
     }
@@ -996,6 +1001,70 @@ def list_voice_agent_deployments(
         if isinstance(value, list):
             return value
     return []
+
+
+OUTBOUND_BASE_URL = "https://apps.sarvam.ai/api/outbounds"
+
+_AGENT_LANGUAGES = {
+    "hi-IN": "Hindi", "gu-IN": "Gujarati", "mr-IN": "Marathi", "ta-IN": "Tamil",
+    "te-IN": "Telugu", "kn-IN": "Kannada", "bn-IN": "Bengali", "ml-IN": "Malayalam",
+    "pa-IN": "Punjabi", "od-IN": "Odia", "en-IN": "English",
+}
+
+
+def place_voice_agent_call(
+    *,
+    org_id: str,
+    workspace_id: str,
+    app_id: str,
+    app_version: int,
+    connection_id: str,
+    agent_phone: str,
+    user_phone: str,
+    language_code: str = "hi-IN",
+    paper_summary: str = "",
+    api_key: str | None = None,
+) -> str:
+    """Ring a phone with a deployed Sarvam Voice Agent. Returns the attempt_id."""
+    key = get_api_key(api_key)
+    app_config: dict[str, Any] = {
+        "app_id": app_id,
+        "app_version": int(app_version),
+        "connection_config": {
+            "connection_id": connection_id,
+            "agent_phone_number": agent_phone,
+        },
+        "app_overrides": {
+            "initial_language_name": _AGENT_LANGUAGES.get(language_code, "Hindi")
+        },
+    }
+    if paper_summary.strip():
+        app_config["agent_variables"] = {"paper_summary": paper_summary.strip()[:1000]}
+
+    # No retry here: a repeated POST could ring the same person twice.
+    response = requests.post(
+        f"{OUTBOUND_BASE_URL}/v1/orgs/{org_id}/workspaces/{workspace_id}/outbounds",
+        headers={"X-API-Key": key, "Content-Type": "application/json"},
+        json={"app_config": app_config, "user_config": {"user_phone_number": user_phone}},
+        timeout=30,
+    )
+    _raise_for_api_error(response, "Voice Agents Call")
+    attempt_id = str(response.json().get("attempt_id") or "")
+    if not attempt_id:
+        raise SarvamError("Voice Agents did not return an attempt_id.")
+    return attempt_id
+
+
+def build_cowork_task_brief(spec: dict[str, Any]) -> str:
+    """Turn the agent spec into plain text that can be pasted into Sarvam Cowork."""
+    contacts = "\n".join(f"- {c}" for c in spec["trusted_family_contacts"])
+    skills = "\n".join(f"- {s}" for s in spec["skills"])
+    return (
+        f"# {spec['name']}\n\nSchedule: {spec['schedule']}\n\n"
+        f"## What to do\n{spec['instructions']}\n\n## Tasks\n{skills}\n\n"
+        f"## Family contacts\n{contacts}\n\n"
+        f"## Latest paper\n{spec['latest_document_note']}\n"
+    )
 
 
 # ---------------------------------------------------------------------------

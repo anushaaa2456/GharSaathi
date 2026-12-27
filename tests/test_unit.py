@@ -15,6 +15,7 @@ from unittest.mock import MagicMock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import family_notebook as fn
+import memories
 import sarvam_client as sc
 import ui_helpers as uh
 
@@ -337,6 +338,42 @@ class TestUiHelpers(unittest.TestCase):
         for code in ("hi-IN", "en-IN", "gu-IN", "mr-IN", "ta-IN", "te-IN", "kn-IN", "bn-IN", "ml-IN", "pa-IN", "od-IN"):
             self.assertIn(code, uh.SPOKEN_SCAM_PREFIXES)
             self.assertIn(code, uh.QA_EXAMPLE_HINTS)
+
+
+class TestSafetyFallbacks(unittest.TestCase):
+    def test_offline_scam_check(self):
+        docs = uh.SAMPLE_DOCS
+        flagged = [name for name, text in docs.items() if uh.looks_like_scam(text)]
+        self.assertEqual(len(flagged), 1)
+        self.assertIn("Scam", flagged[0])
+
+    def test_bad_backup_is_cleaned(self):
+        contacts, events = uh.clean_backup(
+            {"contacts": [{"phone": "1"}, {"name": "Asha"}], "events": [{"person": "x"}]}
+        )
+        self.assertEqual([c["name"] for c in contacts], ["Asha"])
+        self.assertEqual(events, [])
+        with self.assertRaises(ValueError):
+            uh.clean_backup([])
+
+
+class TestMemoriesAndDashes(unittest.TestCase):
+    def test_album_round_trip(self):
+        import io
+
+        from PIL import Image
+
+        buf = io.BytesIO()
+        Image.new("RGB", (2000, 1000), "orange").save(buf, "PNG")
+        photo = memories.shrink_photo(buf.getvalue())
+        item = {"title": "Wedding", "year": "1972", "story": "s", "image": photo}
+        bad = {"title": "x", "image": '"><script>'}
+        loaded, bg = memories.load_album(memories.export_album([item, bad], ""))
+        self.assertEqual([m["title"] for m in loaded], ["Wedding"])
+        self.assertEqual(bg, "")
+
+    def test_plain_dashes(self):
+        self.assertEqual(sc.plain_dashes("Yes \u2014 today"), "Yes, today")
 
 
 if __name__ == "__main__":

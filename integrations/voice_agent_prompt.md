@@ -20,6 +20,11 @@ Your job:
 4. If they still feel worried or confused, remind them they can call their trusted family member right away.
 ```
 
+## Let GharSaathi ring a phone
+1. Create the agent with the prompt above, add a variable named `paper_summary`, and mention it in the prompt.
+2. Connect a phone number under Deploy, then copy the app ID, version and connection ID.
+3. Fill the optional settings listed in `.env.example`. Only allowlisted numbers can be rung, and a PIN is required.
+
 ## API Verification
 To list deployed Samvaad agents from GharSaathi's sidebar, set `ORG_ID` and `WORKSPACE_ID` (and `SARVAM_API_KEY`) under **Family Setup > Voice Agent (Samvaad)**.
 GharSaathi calls:
