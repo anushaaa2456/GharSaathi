@@ -228,12 +228,6 @@ with st.sidebar:
     language_label = st.session_state.language_label
     lang_cfg = LANGUAGES[language_label]
 
-    text_size_label = st.radio(
-        "Text size",
-        list(TEXT_SIZES.keys()),
-        index=1,
-        horizontal=True,
-    )
     model_keys = list(TOKEN_FACTORY_MODELS.keys())
     if st.session_state.model_label not in model_keys:
         st.session_state.model_label = model_keys[0]
@@ -427,6 +421,7 @@ with st.sidebar:
         "Voice Agents (Samvaad), and Cowork."
     )
 
+text_size_label = st.radio("Text size · अक्षर", list(TEXT_SIZES), index=1, horizontal=True)
 sizes = TEXT_SIZES[text_size_label]
 
 # Warm, high-contrast CSS tuned for older eyes (explicit dark ink on cream cards in all themes)
@@ -464,7 +459,7 @@ with lang_col:
     language_label = st.session_state.language_label
     lang_cfg = LANGUAGES[language_label]
 with reset_col:
-    if st.button("🔄 Start Over", width="stretch"):
+    if st.button("🏠 Home", width="stretch"):
         reset_all()
         st.rerun()
 
@@ -520,8 +515,34 @@ if highlights and st.session_state.mode != "reminders":
         unsafe_allow_html=True,
     )
 
-# Step 1: one clear menu
-st.markdown('<div class="gs-step">What would you like to do?</div>', unsafe_allow_html=True)
+# Step 1: one clear menu, in the elder's own language
+LABELS = {
+    "en": ["What would you like to do?", "Read a Paper", "Ask for Help", "Voice Letter", "Our Memories", "Birthdays & Calls"],
+    "hi": ["आप क्या करना चाहेंगे?", "कागज़ पढ़ें", "मदद पूछें", "आवाज़ वाली चिट्ठी", "हमारी यादें", "जन्मदिन और फ़ोन"],
+    "mewari": ["थे कांई करणो चावो?", "कागद बांचो", "मदद पूछो", "बोल'र चिट्ठी", "आपणी यादां", "जलमदिन अर फोन"],
+}
+
+
+@st.cache_data(show_spinner=False)
+def translated_labels(code: str, _key: str) -> list[str]:
+    """Other languages: translate once with Mayura. Errors raise, so they are not cached."""
+    return [translate_text(t, code, "en-IN", api_key=_key or None) for t in LABELS["en"]]
+
+
+def menu_labels() -> list[str]:
+    if lang_cfg["dialect"] == "mewari":
+        return LABELS["mewari"]
+    short = lang_cfg["code"][:2]
+    if short in LABELS:
+        return LABELS[short]
+    try:
+        return translated_labels(lang_cfg["code"], active_key)
+    except SarvamError:
+        return LABELS["en"]
+
+
+labels = menu_labels()
+st.markdown(f'<div class="gs-step">{html.escape(labels[0])}</div>', unsafe_allow_html=True)
 
 
 def open_mode(mode: str) -> None:
@@ -534,11 +555,12 @@ def open_mode(mode: str) -> None:
 
 
 menu = [
-    ("📄 Read a Paper", "paper", "btn_paper"),
-    ("💬 Ask for Help", "other", "btn_other_help"),
-    ("💌 Voice Letter", "letter", "btn_voice_letter"),
-    ("🖼️ Our Memories", "memories", "btn_memories"),
-    ("🎂 Birthdays & Calls", "reminders", "btn_reminders"),
+    (f"{icon} {labels[i]}", mode, key)
+    for i, (icon, mode, key) in enumerate(
+        [("📄", "paper", "btn_paper"), ("💬", "other", "btn_other_help"), ("💌", "letter", "btn_voice_letter"),
+         ("🖼️", "memories", "btn_memories"), ("🎂", "reminders", "btn_reminders")],
+        start=1,
+    )
 ]
 with st.container(key="menu"):
     menu_cols = st.columns(3) + st.columns(2)
@@ -554,13 +576,8 @@ for col, (label, mode, key) in zip(menu_cols, menu):
         )
 
 if st.session_state.mode == "paper":
-    st.markdown(
-        '<div class="gs-hint">Upload or paste your paper below. Or try an example:</div>',
-        unsafe_allow_html=True,
-    )
-    sample_items = list(SAMPLE_DOCS.items())
-    for col, (label, text) in zip(st.columns(2) + st.columns(2), sample_items):
-        with col:
+    with st.expander("🧪 Try an example"):
+        for label, text in SAMPLE_DOCS.items():
             if st.button(label, key=f"sample_{label}", width="stretch"):
                 open_mode("paper")
                 st.session_state.doc_text = text
@@ -1101,6 +1118,20 @@ elif st.session_state.mode == "other":
             except Exception as exc:
                 st.error(f"Something went wrong: {exc}")
 else:
+    if st.toggle("📷 Take a photo of the paper"):
+        shot = st.camera_input("Hold the paper flat, in good light")
+        if shot is not None and audio_signature(shot.getvalue()) != st.session_state.get("last_shot"):
+            try:
+                with st.spinner("Reading your paper..."):
+                    st.session_state.doc_text = parse_document(
+                        file_bytes=shot.getvalue(), filename="paper.jpg", mime_type="image/jpeg",
+                        language="en-IN", api_key=active_key or None,
+                    )
+                st.session_state.last_shot = audio_signature(shot.getvalue())
+                st.session_state.auto_explain = True
+            except SarvamError as exc:
+                st.error(str(exc))
+
     uploaded = st.file_uploader(
         "Upload a photo or PDF of your paper",
         type=["pdf", "png", "jpg", "jpeg"],
@@ -1163,7 +1194,7 @@ else:
         width="stretch",
     )
 
-    if explain_clicked:
+    if st.session_state.pop("auto_explain", False) or explain_clicked:
         if not doc_text.strip():
             st.warning("First tap a sample button, upload a photo, or paste a message above.")
         else:
@@ -1229,7 +1260,7 @@ if st.session_state.result:
             '<div class="gs-listen-label">▶️ Tap the Play button below to hear it slowly</div>',
             unsafe_allow_html=True,
         )
-        st.audio(st.session_state.summary_audio, format="audio/wav")
+        st.audio(st.session_state.summary_audio, format="audio/wav", autoplay=True)
     elif not st.session_state.get("voice_notice"):
         st.info("Voice playback is unavailable right now, so please read the large-print card below.")
 
@@ -1370,7 +1401,7 @@ if st.session_state.result:
         st.markdown("**English note sent on WhatsApp:**")
         st.write(wa_text)
 
-    with st.expander("🧪 Compare two explanation styles side by side"):
+    with st.expander("👪 For family: compare explanation styles (Token Factory)"):
         st.caption(
             "Not sure which wording feels clearest? Compare the default Indian-language helper "
             "against an alternate style on this same paper (runs only when you click Compare)."
@@ -1627,6 +1658,14 @@ else:
     )
     st.caption(
         "Tip: Add trusted family names and numbers in **🎂 Birthdays & Calls** or the left sidebar (`>>` top-left) for one-tap calling."
+    )
+
+with st.expander("👪 For family and judges: how this works"):
+    st.markdown(
+        "- **Reading:** Document AI, then Sarvam Prism (scam check), Mayura and Sarvam 105B\n"
+        "- **Voice:** Saaras listens, Dictate tidies letters, Bulbul or Content Studio speaks\n"
+        "- **Family:** Voice Agents can ring a phone, Cowork takes a reminder task, "
+        "Token Factory compares writing styles"
     )
 
 st.divider()

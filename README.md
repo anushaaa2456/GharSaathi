@@ -19,7 +19,7 @@ My grandparents speak Mewari, but prescriptions, bills and bank messages arrive 
 Family members can set a family photo as the background, so the app feels like home.
 
 ## Try it in one minute
-1. Open the live app and tap **Medicine Slip**.
+1. Open the live app and tap **Read a Paper**, open **Try an example** and pick **Medicine Slip**.
 2. Tap **Explain Clearly & Read Aloud**.
 3. Try **Fake Bank Scam** to see the warning.
 4. Open **Our Memories**, add a photo and tap **Hear this memory**.
