@@ -37,7 +37,7 @@ pip install -r requirements.txt
 cp .env.example .env           # Windows: copy. Then add your Sarvam API key
 streamlit run app.py
 ```
-Get a key at https://indus.sarvam.ai/key-management. Tests: `python -m unittest discover -s tests`. Live API check: `python test_sarvam.py`.
+Get a key at https://indus.sarvam.ai/key-management. Tests: `python -m unittest discover -s tests`. Live API check: `python test_sarvam.py`. Test a phone call: `python test_call.py +91XXXXXXXXXX`.
 
 ## How Sarvam is used
 | Product | Job in GharSaathi |

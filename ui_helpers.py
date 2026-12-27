@@ -422,5 +422,18 @@ def build_theme_css(sizes: dict[str, str]) -> str:
         font-size: {sizes["body"]};
     }}
     .gs-photo img {{ width: 100%; display: block; margin-bottom: 0.5rem; }}
+    .stButton button p, .stLinkButton a p, .stDownloadButton button p {{ font-size: {sizes["body"]} !important; line-height: 1.3; }}
+    [data-testid="stWidgetLabel"] p, [data-testid="stExpander"] summary p {{ font-size: {sizes["body"]} !important; }}
+    [data-testid="stCaptionContainer"] p {{ font-size: 1rem !important; opacity: 1; }}
+    .st-key-menu button {{ min-height: 76px !important; padding: 0.4rem !important; }}
+    .st-key-menu button * {{ white-space: normal !important; overflow: visible !important; text-overflow: clip !important; }}
+    .st-key-btn_memories button[kind="secondary"] {{ background: #eff6ff !important; color: #1e3a8a !important; border: 2px solid #3b82f6 !important; }}
+    @media (max-width: 640px) {{
+        .gs-hero {{ padding: 1rem 1.1rem; border-radius: 16px; }}
+        .gs-hero h1 {{ font-size: 1.9rem; }}
+        .gs-hero p {{ display: none; }}
+        .st-key-menu [data-testid="stHorizontalBlock"] {{ flex-direction: row; flex-wrap: wrap; gap: 0.6rem; }}
+        .st-key-menu [data-testid="stColumn"] {{ min-width: calc(50% - 0.4rem) !important; flex: 1 1 calc(50% - 0.4rem) !important; }}
+    }}
     </style>
     """

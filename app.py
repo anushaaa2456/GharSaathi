@@ -540,7 +540,9 @@ menu = [
     ("🖼️ Our Memories", "memories", "btn_memories"),
     ("🎂 Birthdays & Calls", "reminders", "btn_reminders"),
 ]
-for col, (label, mode, key) in zip(st.columns(3) + st.columns(2), menu):
+with st.container(key="menu"):
+    menu_cols = st.columns(3) + st.columns(2)
+for col, (label, mode, key) in zip(menu_cols, menu):
     with col:
         st.button(
             label,
