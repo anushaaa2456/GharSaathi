@@ -32,9 +32,10 @@ One big Call button per person, main actions in Hindi or Mewari, and a **How do 
 4. Open **Our Memories**, add a photo and tap **Hear this memory**.
 
 ## For family members
+- **Settings:** API key, family voice, Voice Agent and Cowork tools appear only at `https://gharsaathi.streamlit.app/?setup=1`. This hides them from grandparents; it is not a password.
 - **One-time setup:** add a person on the home screen. Names, numbers and dates stay in this phone's browser.
 - **Memories:** add photos and their stories (type or speak), then **Save album**. Photos are not kept after the page closes, so open the album file next time.
-- **Contacts and voice:** open the sidebar (`>>`) to add phone numbers or add a family voice (only with that person's permission).
+- **Contacts and voice:** add `?setup=1` to the app address to open the sidebar, where you can add a family voice (only with that person's permission).
 - **Privacy:** photos are not saved by the app. Text and audio you ask it to read or write down are sent to Sarvam.
 
 ## Run it yourself

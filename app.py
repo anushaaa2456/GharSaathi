@@ -435,6 +435,14 @@ if saved.get("size") in TEXT_SIZES:
 if saved.get("language") in LANGUAGES:
     st.session_state.language_label = st.session_state.main_language_picker = saved["language"]
 st.session_state.setdefault("text_size", list(TEXT_SIZES)[1])
+# Developer and family settings stay out of a grandparent's way. Open them with ?setup=1
+SETUP = st.query_params.get("setup") == "1"
+if not SETUP:
+    st.markdown(
+        '<style>[data-testid="stSidebar"],[data-testid="stSidebarCollapsedControl"],'
+        '[data-testid="stExpandSidebarButton"]{display:none !important;}</style>',
+        unsafe_allow_html=True,
+    )
 text_size_label = st.radio("Text size · अक्षर", list(TEXT_SIZES), key="text_size", horizontal=True)
 sizes = TEXT_SIZES[text_size_label]
 
@@ -592,6 +600,8 @@ HEADINGS = {
 if st.session_state.mode in HEADINGS:
     st.markdown("### " + tr(*HEADINGS[st.session_state.mode]))
 bridge.how_to(st.session_state.mode, tr, speak)
+if st.session_state.mode == "home":
+    bridge.guide(tr, speak)
 
 if st.session_state.mode == "home":
     bridge.render_home(active_key or None, save_contacts, speak, tr)
@@ -1462,69 +1472,70 @@ if st.session_state.result:
         st.markdown("**English note sent on WhatsApp:**")
         st.write(wa_text)
 
-    with st.expander("👪 For family: compare explanation styles (Token Factory)"):
-        st.caption(
-            "Not sure which wording feels clearest? Compare the default Indian-language helper "
-            "against an alternate style on this same paper (runs only when you click Compare)."
-        )
-        compare_pair = (
-            "Best for Indian languages (Sarvam 105B)",
-            "Alternate simple style (Gemma 4)",
-        )
-        if st.button("⚖️ Compare Both Styles Now", key="btn_compare_models", width="stretch"):
-            compare_out: dict[str, dict[str, Any]] = {}
-            for cmp_label in compare_pair:
-                with st.spinner(f"Asking {cmp_label}..."):
-                    t0 = time.monotonic()
-                    try:
-                        if st.session_state.mode == "other":
-                            cmp_res = help_with_anything(
-                                user_request=st.session_state.doc_text,
-                                language_label=language_label,
-                                model_label=cmp_label,
-                                api_key=active_key or None,
-                            )
-                        else:
-                            cmp_res = explain_document_for_grandparents(
-                                original_text=st.session_state.doc_text,
-                                translated_text=st.session_state.translated_text or st.session_state.doc_text,
-                                language_label=language_label,
-                                model_label=cmp_label,
-                                api_key=active_key or None,
-                            )
-                        compare_out[cmp_label] = {
-                            "ok": True,
-                            "elapsed": round(time.monotonic() - t0, 1),
-                            "data": cmp_res,
-                        }
-                    except SarvamError as exc:
-                        compare_out[cmp_label] = {
-                            "ok": False,
-                            "elapsed": round(time.monotonic() - t0, 1),
-                            "error": str(exc),
-                        }
-            st.session_state.model_compare = compare_out
+    if SETUP:
+        with st.expander("👪 For family: compare explanation styles (Token Factory)"):
+            st.caption(
+                "Not sure which wording feels clearest? Compare the default Indian-language helper "
+                "against an alternate style on this same paper (runs only when you click Compare)."
+            )
+            compare_pair = (
+                "Best for Indian languages (Sarvam 105B)",
+                "Alternate simple style (Gemma 4)",
+            )
+            if st.button("⚖️ Compare Both Styles Now", key="btn_compare_models", width="stretch"):
+                compare_out: dict[str, dict[str, Any]] = {}
+                for cmp_label in compare_pair:
+                    with st.spinner(f"Asking {cmp_label}..."):
+                        t0 = time.monotonic()
+                        try:
+                            if st.session_state.mode == "other":
+                                cmp_res = help_with_anything(
+                                    user_request=st.session_state.doc_text,
+                                    language_label=language_label,
+                                    model_label=cmp_label,
+                                    api_key=active_key or None,
+                                )
+                            else:
+                                cmp_res = explain_document_for_grandparents(
+                                    original_text=st.session_state.doc_text,
+                                    translated_text=st.session_state.translated_text or st.session_state.doc_text,
+                                    language_label=language_label,
+                                    model_label=cmp_label,
+                                    api_key=active_key or None,
+                                )
+                            compare_out[cmp_label] = {
+                                "ok": True,
+                                "elapsed": round(time.monotonic() - t0, 1),
+                                "data": cmp_res,
+                            }
+                        except SarvamError as exc:
+                            compare_out[cmp_label] = {
+                                "ok": False,
+                                "elapsed": round(time.monotonic() - t0, 1),
+                                "error": str(exc),
+                            }
+                st.session_state.model_compare = compare_out
 
-        if st.session_state.get("model_compare"):
-            left_col, right_col = st.columns(2)
-            for col, cmp_label in zip((left_col, right_col), compare_pair):
-                entry = st.session_state.model_compare.get(cmp_label) or {}
-                with col:
-                    if entry.get("ok"):
-                        cdata = entry["data"]
-                        pts_html = "".join(
-                            f'<div class="gs-point" style="font-size:0.98rem;">• {html.escape(p)}</div>'
-                            for p in cdata["simple_points"][:3]
-                        )
-                        st.markdown(
-                            f'<div class="gs-cream-card" style="padding:1rem 1.1rem;">'
-                            f'<span class="gs-badge">{html.escape(cmp_label)} · {entry["elapsed"]}s</span>'
-                            f'<div class="gs-headline" style="font-size:1.18rem;">{html.escape(cdata["headline"])}</div>'
-                            f'{pts_html}</div>',
-                            unsafe_allow_html=True,
-                        )
-                    elif entry:
-                        st.error(f"{cmp_label} ({entry.get('elapsed', 0)}s): {entry.get('error')}")
+            if st.session_state.get("model_compare"):
+                left_col, right_col = st.columns(2)
+                for col, cmp_label in zip((left_col, right_col), compare_pair):
+                    entry = st.session_state.model_compare.get(cmp_label) or {}
+                    with col:
+                        if entry.get("ok"):
+                            cdata = entry["data"]
+                            pts_html = "".join(
+                                f'<div class="gs-point" style="font-size:0.98rem;">• {html.escape(p)}</div>'
+                                for p in cdata["simple_points"][:3]
+                            )
+                            st.markdown(
+                                f'<div class="gs-cream-card" style="padding:1rem 1.1rem;">'
+                                f'<span class="gs-badge">{html.escape(cmp_label)} · {entry["elapsed"]}s</span>'
+                                f'<div class="gs-headline" style="font-size:1.18rem;">{html.escape(cdata["headline"])}</div>'
+                                f'{pts_html}</div>',
+                                unsafe_allow_html=True,
+                            )
+                        elif entry:
+                            st.error(f"{cmp_label} ({entry.get('elapsed', 0)}s): {entry.get('error')}")
 
     # Step 3: Ask a question in their own voice
     st.divider()
@@ -1718,10 +1729,10 @@ else:
         width="stretch",
     )
     st.caption(
-        "Tip: Add trusted family names and numbers in **🎂 Birthdays & Calls** or the left sidebar (`>>` top-left) for one-tap calling."
+         "Family can add names and numbers on the Home screen."
     )
 
-if st.session_state.mode == "paper":
+if SETUP and st.session_state.mode == "paper":
   with st.expander("👪 For family and judges: how this works"):
     st.markdown(
         "- **Reading:** Document AI, then Sarvam Prism (scam check), Mayura and Sarvam 105B\n"
@@ -1731,7 +1742,7 @@ if st.session_state.mode == "paper":
     )
 
 st.divider()
-st.caption("Made with ❤️ for our grandparents · Family settings are under the >> button at the top left.")
+st.caption("Made with ❤️ for our grandparents ")
 
 # Read the phone's copy once, then keep it up to date
 restored = st.session_state.get("phone_restored", False)

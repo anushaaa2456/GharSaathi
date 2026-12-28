@@ -79,12 +79,32 @@ HELP = {
 
 def how_to(mode, tr, speak):
     """A read-aloud guide, so nobody has to remember the steps."""
-    steps = HELP.get("paper" if mode == "other" else mode)
+    steps = None if mode == "home" else HELP.get("paper" if mode == "other" else mode)
     if steps and st.button(tr("❓ How do I use this? (listen)", "❓ कैसे करें? (सुनें)", "❓ कीकर करां? (सुणो)"), key="how_to", width="stretch"):
         lines = [f"{i}. {tr(*step)}" for i, step in enumerate(steps, 1)]
         for line in lines:
             st.markdown(f"#### {line}")
         speak(" ".join(lines))
+
+
+GUIDE = [
+    ("🏡 Home: press the big Call button to talk to your family.", "🏡 घर: अपनों से बात करने के लिए फ़ोन बटन दबाएँ।", "🏡 घर: आपणा सूं बात करण ने फोन बटन दबावो।"),
+    ("💌 Message: press the microphone, speak, then send it.", "💌 संदेश: माइक दबाएँ, बोलें, फिर भेजें।", "💌 संदेसो: माइक दबावो, बोलो, पछै भेजो।"),
+    ("🖼️ Memories: see old photos and hear their stories.", "🖼️ यादें: पुरानी फ़ोटो देखें और कहानी सुनें।", "🖼️ यादां: जूनी फोटू देखो अर वारी वात सुणो।"),
+    ("🤝 Help: take a photo of any paper and listen.", "🤝 मदद: किसी भी कागज़ की फ़ोटो लें और सुनें।", "🤝 मदद: कोई भी कागद री फोटू लो अर सुणो।"),
+    ("⬅️ Lost? Press Back.", "⬅️ अटक गए? 'वापस' दबाएँ।", "⬅️ अटक ग्या? 'पाछा' दबावो।"),
+]
+
+
+def guide(tr, speak):
+    """One short guide to the whole app, shown on Home and read aloud on request."""
+    first_visit = not st.session_state.family_contacts
+    if st.toggle(tr("📖 How to use this app", "📖 ऐप कैसे चलाएँ", "📖 ऐप कीकर चलावां"), value=first_visit, key="show_guide"):
+        with st.container(border=True):
+            for step in GUIDE:
+                st.markdown(tr(*step))
+            if st.button(tr("🔊 Read it to me", "🔊 पढ़कर सुनाएँ", "🔊 बांच'र सुणावो"), key="read_guide", width="stretch"):
+                speak(" ".join(tr(*step) for step in GUIDE))
 
 
 def render_home(api_key, save_contacts, speak, tr):
