@@ -2,37 +2,42 @@
 
 **A helper for grandparents: it reads confusing papers aloud, warns about scams, keeps family memories and makes calling home easy.**
 
-[Live app](https://gharsaathi.streamlit.app/) · Sarvam Year-End Hackathon 2026 · Track 6: Call Family More
+[Live app](https://gharsaathi.streamlit.app/) · [Demo video](https://drive.google.com/drive/folders/1SrQCJW_FkwWofoF8bEKV_fsyjpGnZMyt) · Sarvam Year-End Hackathon 2026 · Track 6: Call Family More
+
+| Home | Family memories |
+|---|---|
+| <img src="docs/home.png" width="280" alt="Home screen with call promise"> | <img src="docs/memories.png" width="280" alt="Memory wall"> |
+
+## The 2027 resolution: call family more
+The home screen puts first whoever has waited longest, what to talk about, a one-tap call button and this week's progress. It can read all of that aloud.
 
 ## Why I built it
 My grandparents speak Mewari, but prescriptions, bills and bank messages arrive in tiny English print. GharSaathi explains them in large text and a slow, clear voice.
 
-## What you can do
-| Tap | What happens |
+## The loop: remember, reach out, connect, remember again
+| Section | What happens |
 |---|---|
-| 📄 **Read a Paper** | Upload or paste it, hear it explained, then ask questions by voice |
-| 💬 **Ask for Help** | Speak any everyday doubt and get short steps |
-| 💌 **Voice Letter** | Speak a message and send it on WhatsApp |
-| 🖼️ **Our Memories** | See family photos and collages, hear the story behind each one |
-| 🎂 **Birthdays & Calls** | Get gentle reminders to stay in touch |
-
-Family members can set a family photo as the background, so the app feels like home.
+| 🏡 **Home** | Who to call, one-tap call or WhatsApp, conversation ideas, and a note after you talk |
+| 💌 **Voice Bridge** | Speak a message and translate it, or upload theirs and hear it in your language |
+| 🖼️ **Our Memories** | Photos, stories, original voice and search |
+| 🤝 **Everyday Help** | Read papers, spot scams, ask for help |
 
 ## Try it in one minute
-1. Open the live app and tap **Read a Paper**, open **Try an example** and pick **Medicine Slip**.
+1. Open the live app and tap **Everyday Help**, open **Try an example** and pick **Medicine Slip**.
 2. Tap **Explain Clearly & Read Aloud**.
 3. Try **Fake Bank Scam** to see the warning.
 4. Open **Our Memories**, add a photo and tap **Hear this memory**.
 
 ## For family members
+- **One-time setup:** add a person on the home screen. Names, numbers and dates stay in this phone's browser.
 - **Memories:** add photos and their stories (type or speak), then **Save album**. Photos are not kept after the page closes, so open the album file next time.
-- **Contacts and voice:** open the sidebar (`>>`) to add phone numbers, change text size or add a family voice (only with that person's permission).
+- **Contacts and voice:** open the sidebar (`>>`) to add phone numbers or add a family voice (only with that person's permission).
 - **Privacy:** photos are not saved by the app. Text and audio you ask it to read or write down are sent to Sarvam.
 
 ## Run it yourself
 ```bash
 python -m venv .venv
-source .venv/bin/activate      # Windows: .venv\\Scripts\\activate
+source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 cp .env.example .env           # Windows: copy. Then add your Sarvam API key
 streamlit run app.py
@@ -53,6 +58,13 @@ Get a key at https://indus.sarvam.ai/key-management. Tests: `python -m unittest 
 | Content Studio | Speaks in a family member's voice |
 | Voice Agents | Rings an approved phone (needs setup, see `integrations/voice_agent_prompt.md`) |
 | Cowork | Manual step: download a reminder task and paste it into Cowork |
+
+## How a paper flows
+```mermaid
+flowchart LR
+  A[Photo] --> B[Document AI] --> C[Prism scam check] --> D[Mayura] --> E[Sarvam 105B] --> F[Bulbul voice]
+  G[Spoken question] --> H[Saaras] --> E
+```
 
 ## Good to know
 - Mewari is not a supported API language. The app adapts Hindi into Mewari, so check the Hindi copy if unsure.

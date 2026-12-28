@@ -375,3 +375,23 @@ def build_printable_summary_html(
 </body>
 </html>
 """
+
+
+def people_called_this_week(contacts: list[dict[str, str]], today: date | None = None) -> int:
+    """Count people marked as called in the last 7 days."""
+    ref = today or date.today()
+    count = 0
+    for c in contacts:
+        try:
+            age = (ref - date.fromisoformat(c.get("last_called") or "")).days
+        except ValueError:
+            continue
+        count += 0 <= age < 7
+    return count
+
+
+def next_person_to_call(contacts: list[dict[str, str]]) -> int | None:
+    """Index of whoever has waited longest (never called comes first)."""
+    if not contacts:
+        return None
+    return min(range(len(contacts)), key=lambda i: contacts[i].get("last_called") or "")

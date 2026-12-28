@@ -50,6 +50,8 @@ def load_album(text: str) -> tuple[list[dict[str, str]], str]:
                     "year": str(m.get("year") or "")[:20],
                     "story": str(m.get("story") or "")[:800],
                     "image": image,
+                    "tags": str(m.get("tags") or "")[:120],
+                    "audio": a if (a := str(m.get("audio") or "")).startswith("UklGR") and a.replace("+", "").replace("/", "").rstrip("=").isalnum() else "",
                 }
             )
     return items, safe(data.get("background")) if data.get("background") else ""

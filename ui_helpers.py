@@ -105,8 +105,9 @@ def clean_backup(loaded: Any) -> tuple[list[dict[str, str]] | None, list[dict[st
         contacts = [
             {
                 key: str(c.get(key) or "").strip()
-                for key in ("name", "phone", "memory_note", "cadence", "last_called")
+                for key in ("name", "phone", "memory_note", "cadence", "last_called", "pending")
             }
+            | ({"photo": p} if (p := str(c.get("photo") or "")).startswith("/9j/") and re.fullmatch(r"[A-Za-z0-9+/=]+", p) else {})
             for c in loaded["contacts"]
             if isinstance(c, dict) and str(c.get("name") or "").strip()
         ][:20]

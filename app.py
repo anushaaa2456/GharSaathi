@@ -5,6 +5,7 @@ Track 6: Call Family More | Sarvam Year-End Hackathon 2026
 
 from __future__ import annotations
 
+import base64
 import hmac
 import html
 import importlib
@@ -18,8 +19,10 @@ from typing import Any
 from urllib.parse import quote
 
 import streamlit as st
+import streamlit.components.v1 as components
 from dotenv import load_dotenv
 
+import bridge
 import family_notebook
 import memories
 import sarvam_client
@@ -106,6 +109,11 @@ def load_contacts() -> list[dict[str, str]]:
     return []
 
 
+def confirm_remove(key: str) -> bool:
+    with st.popover("🗑️"):
+        return st.button("Yes, remove", key=key)
+
+
 def save_contacts(contacts: list[dict[str, str]]) -> None:
     """Persist family contacts to local disk only when explicitly opted in."""
     if not PERSIST_LOCAL_CONTACTS:
@@ -124,7 +132,7 @@ st.set_page_config(
 
 
 def init_state() -> None:
-    st.session_state.setdefault("mode", "paper")
+    st.session_state.setdefault("mode", "home")
     st.session_state.setdefault("language_label", list(LANGUAGES.keys())[0])
     st.session_state.setdefault("model_label", list(TOKEN_FACTORY_MODELS.keys())[0])
     st.session_state.setdefault("family_voice_id", "")
@@ -349,7 +357,7 @@ with st.sidebar:
                 with c_name:
                     st.write(f"**{contact['name']}** ({contact['phone']})")
                 with c_del:
-                    if st.button("✖", key=f"del_contact_{i}", help=f"Remove {contact['name']}"):
+                    if confirm_remove(f"del_contact_{i}"):
                         contacts.pop(i)
                         save_contacts(contacts)
                         st.rerun()
@@ -459,9 +467,7 @@ with lang_col:
     language_label = st.session_state.language_label
     lang_cfg = LANGUAGES[language_label]
 with reset_col:
-    if st.button("🏠 Home", width="stretch"):
-        reset_all()
-        st.rerun()
+    pass
 
 def synthesize_audio_safe(
     text: str,
@@ -501,19 +507,15 @@ def synthesize_audio_safe(
         return None, f"{notice} {err_note}".strip() if notice else err_note
 
 
-# Gentle home-screen reminder banner when any birthday, anniversary, or call is due
-highlights = upcoming_highlights(st.session_state.family_contacts, st.session_state.family_events)
-if highlights and st.session_state.mode != "reminders":
-    lines_html = "".join(
-        f"<div>• <strong>{html.escape(item['text'])}</strong>"
-        + (f" <em>({html.escape(item['note'])})</em>" if item["note"] else "")
-        + "</div>"
-        for item in highlights[:3]
-    )
-    st.markdown(
-        f'<div class="gs-reminder-card"><strong>🔔 Gentle family reminders:</strong>{lines_html}</div>',
-        unsafe_allow_html=True,
-    )
+def tr(english: str, hindi: str, mewari: str) -> str:
+    if lang_cfg["dialect"] == "mewari":
+        return mewari
+    return hindi if lang_cfg["code"] == "hi-IN" else english
+
+
+# Family setup is remembered on this phone, so it is done only once
+phone_memory = components.declare_component("phone_memory", path=str(Path(__file__).parent / "phone_memory"))
+
 
 # Step 1: one clear menu, in the elder's own language
 LABELS = {
@@ -541,10 +543,6 @@ def menu_labels() -> list[str]:
         return LABELS["en"]
 
 
-labels = menu_labels()
-st.markdown(f'<div class="gs-step">{html.escape(labels[0])}</div>', unsafe_allow_html=True)
-
-
 def open_mode(mode: str) -> None:
     st.session_state.mode = mode
     st.session_state.result = None
@@ -555,25 +553,36 @@ def open_mode(mode: str) -> None:
 
 
 menu = [
-    (f"{icon} {labels[i]}", mode, key)
-    for i, (icon, mode, key) in enumerate(
-        [("📄", "paper", "btn_paper"), ("💬", "other", "btn_other_help"), ("💌", "letter", "btn_voice_letter"),
-         ("🖼️", "memories", "btn_memories"), ("🎂", "reminders", "btn_reminders")],
-        start=1,
-    )
+    (tr("🏡 Home", "🏡 घर", "🏡 घर"), "home", "btn_home"),
+    (tr("💌 Voice Bridge", "💌 आवाज़ का पुल", "💌 बोली रो पुल"), "letter", "btn_voice_letter"),
+    (tr("🖼️ Our Memories", "🖼️ हमारी यादें", "🖼️ आपणी यादां"), "memories", "btn_memories"),
+    (tr("🤝 Everyday Help", "🤝 रोज़ की मदद", "🤝 रोज री मदद"), "paper", "btn_paper"),
 ]
 with st.container(key="menu"):
-    menu_cols = st.columns(3) + st.columns(2)
+    menu_cols = st.columns(2) + st.columns(2)
 for col, (label, mode, key) in zip(menu_cols, menu):
     with col:
-        st.button(
-            label,
-            key=key,
-            type="primary" if st.session_state.mode == mode else "secondary",
-            width="stretch",
-            on_click=open_mode,
-            args=(mode,),
-        )
+        active = st.session_state.mode == mode or (mode == "paper" and st.session_state.mode == "other")
+        st.button(label, key=key, type="primary" if active else "secondary", width="stretch",
+                  on_click=open_mode, args=(mode,))
+
+
+def speak(text: str, code: str = "") -> None:
+    wav, msg = synthesize_audio_safe(text, code or lang_cfg["code"], speaker, pace, active_key or None)
+    if wav:
+        st.audio(wav, format="audio/wav")
+    if msg:
+        st.caption(msg)
+
+
+if st.session_state.mode == "home":
+    bridge.render_home(active_key or None, save_contacts, speak)
+    st.button("🎂 Birthdays and reminders", key="btn_reminders", width="stretch", on_click=open_mode, args=("reminders",))
+
+if st.session_state.mode in ("paper", "other"):
+    a_col, b_col = st.columns(2)
+    a_col.button("📄 Read a Paper", key="help_paper", width="stretch", on_click=open_mode, args=("paper",))
+    b_col.button("💬 Ask for Help", key="btn_other_help", width="stretch", on_click=open_mode, args=("other",))
 
 if st.session_state.mode == "paper":
     with st.expander("🧪 Try an example"):
@@ -590,8 +599,12 @@ if st.session_state.mode == "memories":
     if not items:
         st.info("No memories yet. Ask someone in the family to add the first photo below.")
 
+    query = st.text_input("🔎 Find a memory", placeholder="e.g., Diwali, wedding, Dadi's childhood") if items else ""
+    shown = bridge.find(items, query, active_key or None) if query else items
+    if query and not shown:
+        st.info("No saved memory matches those words.")
     cols = st.columns(2)
-    for i, m in enumerate(items):
+    for i, m in enumerate(shown):
         with cols[i % 2]:
             year = f"<div>{html.escape(m['year'])}</div>" if m["year"] else ""
             st.markdown(
@@ -599,15 +612,24 @@ if st.session_state.mode == "memories":
                 f'<strong>{html.escape(m["title"])}</strong>{year}<p>{html.escape(m["story"])}</p></div>',
                 unsafe_allow_html=True,
             )
-            if st.button("🔊 Hear this memory", key=f"hear_{i}", width="stretch"):
+            if m.get("audio"):
+                st.audio(base64.b64decode(m["audio"]), format="audio/wav")
+            if m.get("tags"):
+                st.caption(m["tags"])
+            with st.popover("🗑️ Remove"):
+                if st.button("Yes, remove this memory", key=f"delmem_{items.index(m)}"):
+                    items.remove(m)
+                    st.session_state.memory_audio = {}
+                    st.rerun()
+            if st.button(tr("🔊 Hear this memory", "🔊 यह याद सुनें", "🔊 आ याद सुणो"), key=f"hear_{items.index(m)}", width="stretch"):
                 with st.spinner("Getting the story ready..."):
                     wav, note = synthesize_audio_safe(
                         f"{m['title']}. {m['year']}. {m['story']}",
                         lang_cfg["code"], speaker, pace, active_key or None,
                     )
-                st.session_state.memory_audio = {"index": i, "wav": wav, "note": note}
+                st.session_state.memory_audio = {"index": items.index(m), "wav": wav, "note": note}
             played = st.session_state.memory_audio
-            if played.get("index") == i:
+            if played.get("index") == items.index(m):
                 if played.get("wav"):
                     st.audio(played["wav"], format="audio/wav", autoplay=True)
                 if played.get("note"):
@@ -633,6 +655,7 @@ if st.session_state.mode == "memories":
                 except SarvamError as exc:
                     st.error(str(exc))
         story = st.text_area("The story", key="memory_story", max_chars=800)
+        st.text_input("People and tags (optional)", key="mem_tags", placeholder="e.g., Dadi, Diwali")
 
         def add_memory() -> None:
             upload = st.session_state.get("mem_photo")
@@ -648,6 +671,8 @@ if st.session_state.mode == "memories":
                             "year": year.strip(),
                             "story": st.session_state.memory_story.strip(),
                             "image": memories.shrink_photo(upload.getvalue()),
+                            "tags": st.session_state.mem_tags.strip(),
+                            "audio": base64.b64encode(spoken.getvalue()).decode() if spoken and len(spoken.getvalue()) < 2_000_000 else "",
                         }
                     )
                     st.session_state.memory_story = ""
@@ -773,7 +798,7 @@ elif st.session_state.mode == "reminders":
                         width="stretch",
                     )
             with b_cols[3]:
-                if st.button("🗑️ Remove", key=f"nb_del_{idx}", width="stretch"):
+                if confirm_remove(f"nb_del_{idx}"):
                     st.session_state.family_contacts.pop(idx)
                     save_contacts(st.session_state.family_contacts)
                     st.rerun()
@@ -865,7 +890,7 @@ elif st.session_state.mode == "reminders":
                 if ev.get("phone"):
                     st.link_button("📞 Call", format_tel_href(ev["phone"]), width="stretch")
             with ec_cols[2]:
-                if st.button("🗑️ Remove", key=f"ev_del_{idx}", width="stretch"):
+                if confirm_remove(f"ev_del_{idx}"):
                     st.session_state.family_events.pop(idx)
                     st.rerun()
 
@@ -1005,6 +1030,22 @@ elif st.session_state.mode == "letter":
         if lr.get("english"):
             wa_letter = f"{lr['text']}\n\n(English: {lr['english']})"
 
+        to_lang = st.selectbox("Also translate for the listener", ["No translation", *bridge.LANGS])
+        if to_lang != "No translation" and st.button("Preview translation", width="stretch"):
+            try:
+                code = bridge.LANGS[to_lang]
+                st.session_state.letter_tr = (lr["text"], translate_text(lr["text"], code, "auto", api_key=active_key or None), code)
+            except SarvamError as exc:
+                st.error(f"{exc} You can still send the original.")
+        done = st.session_state.get("letter_tr")
+        if done and done[0] == lr["text"] and to_lang != "No translation" and done[2] == bridge.LANGS[to_lang]:
+            st.markdown(f"**Translated:** {html.escape(done[1])}")
+            wav, _ = synthesize_audio_safe(done[1], done[2], speaker, pace, active_key or None)
+            if wav:
+                st.audio(wav, format="audio/wav")
+                st.download_button("⬇️ Save audio to attach in WhatsApp", wav, "message.wav", "audio/wav", width="stretch")
+            wa_letter = f"{done[1]}\n\n(Original: {lr['text']})"
+
         saved_contacts: list[dict[str, str]] = st.session_state.family_contacts
         if saved_contacts:
             for c in saved_contacts:
@@ -1020,6 +1061,8 @@ elif st.session_state.mode == "letter":
                 f"https://wa.me/?text={quote(wa_letter)}",
                 width="stretch",
             )
+    st.divider()
+    bridge.render_incoming(active_key or None, speak, save_contacts)
 elif st.session_state.mode == "other":
     st.markdown('<div class="gs-step">2. Speak or type what you need help with</div>', unsafe_allow_html=True)
     st.markdown(
@@ -1075,7 +1118,7 @@ elif st.session_state.mode == "other":
     )
     st.session_state.other_help_text = other_text
 
-    if st.button("🔊 Help Me & Read Aloud", type="primary", width="stretch"):
+    if st.button(tr("🔊 Help Me & Read Aloud", "🔊 मदद करें और सुनाएँ", "🔊 मदद करो अर सुणावो"), type="primary", width="stretch"):
         if not other_text.strip():
             st.warning("First speak or type what you need help with.")
         else:
@@ -1117,7 +1160,7 @@ elif st.session_state.mode == "other":
                 st.error(str(exc))
             except Exception as exc:
                 st.error(f"Something went wrong: {exc}")
-else:
+elif st.session_state.mode == "paper":
     if st.toggle("📷 Take a photo of the paper"):
         shot = st.camera_input("Hold the paper flat, in good light")
         if shot is not None and audio_signature(shot.getvalue()) != st.session_state.get("last_shot"):
@@ -1189,7 +1232,7 @@ else:
     # Step 2: One giant button
     st.markdown('<div class="gs-step">2. Listen and understand</div>', unsafe_allow_html=True)
     explain_clicked = st.button(
-        "🔊 Explain Clearly & Read Aloud",
+        tr("🔊 Explain Clearly & Read Aloud", "🔊 आसान भाषा में सुनाएँ", "🔊 सोरी भाषा में सुणावो"),
         type="primary",
         width="stretch",
     )
@@ -1506,7 +1549,7 @@ if st.session_state.result:
     )
     st.session_state.q_draft = q_text
 
-    if st.button("💬 Answer & Read Aloud", width="stretch"):
+    if st.button(tr("💬 Answer & Read Aloud", "💬 जवाब सुनाएँ", "💬 जवाब सुणावो"), width="stretch"):
         if not q_text.strip():
             st.warning("Please speak or type your question first.")
         else:
@@ -1670,3 +1713,22 @@ with st.expander("👪 For family and judges: how this works"):
 
 st.divider()
 st.caption("Made with ❤️ for our grandparents · Powered by Sarvam AI (tap `>>` top-left for text size, voice, and family contacts).")
+
+# Read the phone's copy once, then keep it up to date
+restored = st.session_state.get("phone_restored", False)
+payload = json.dumps(
+    {"contacts": st.session_state.family_contacts, "events": st.session_state.family_events},
+    ensure_ascii=False,
+)
+stored = phone_memory(value=payload if restored else "", key="phone_memory", default=None)
+if not restored and stored is not None:
+    st.session_state.phone_restored = True
+    try:
+        contacts, events = clean_backup(json.loads(stored))
+        if contacts and not st.session_state.family_contacts:
+            st.session_state.family_contacts = contacts
+        if events and not st.session_state.family_events:
+            st.session_state.family_events = events
+    except ValueError:
+        pass
+    st.rerun()

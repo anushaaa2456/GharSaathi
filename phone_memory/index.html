@@ -1,0 +1,16 @@
+<!doctype html><meta charset="utf-8"><body><script>
+// Tiny Streamlit component: keeps the family setup in this phone's browser.
+const send = (type, data) => parent.postMessage({isStreamlitMessage: true, type, ...data}, "*");
+addEventListener("message", (event) => {
+  if (event.data.type !== "streamlit:render") return;
+  let stored = "";
+  try {
+    const value = event.data.args.value;
+    if (value) localStorage.setItem("gharsaathi", value);
+    stored = localStorage.getItem("gharsaathi") || "";
+  } catch (e) {}
+  send("streamlit:setComponentValue", {value: stored, dataType: "json"});
+});
+send("streamlit:componentReady", {apiVersion: 1});
+send("streamlit:setFrameHeight", {height: 0});
+</script>

@@ -376,5 +376,39 @@ class TestMemoriesAndDashes(unittest.TestCase):
         self.assertEqual(sc.plain_dashes("Yes \u2014 today"), "Yes, today")
 
 
+class TestCallPromise(unittest.TestCase):
+    def test_week_count_and_next_person(self):
+        from datetime import date
+
+        people = [{"last_called": "2026-12-27"}, {"last_called": ""}, {"last_called": "2026-12-01"}]
+        self.assertEqual(fn.people_called_this_week(people, date(2026, 12, 28)), 1)
+        self.assertEqual(fn.next_person_to_call(people), 1)
+        self.assertIsNone(fn.next_person_to_call([]))
+
+
+class TestBridge(unittest.TestCase):
+    def test_search_and_general_starters(self):
+        import bridge
+
+        items = [{"title": "Diwali", "year": "2001", "story": "lamps"}, {"title": "Wedding", "year": "1972", "story": "Dadi"}]
+        self.assertEqual(bridge.search_memories(items, "show me memories from Diwali")[0]["title"], "Diwali")
+        self.assertEqual(bridge.search_memories(items, "picnic"), [])
+        self.assertEqual(bridge.starters({"name": "A", "memory_note": ""}, None), bridge.GENERAL)
+
+
+class TestApiFailures(unittest.TestCase):
+    def test_starters_and_search_survive_outages(self):
+        from unittest.mock import patch
+
+        import bridge
+        import requests
+
+        with patch.object(bridge.requests, "post", side_effect=requests.Timeout):
+            ideas = bridge.starters({"name": "A", "memory_note": "gardening"}, "sk_test")
+        self.assertIn("gardening", ideas[0])
+        with patch.object(bridge.sc, "translate_text", side_effect=bridge.sc.SarvamError("down")):
+            self.assertEqual(bridge.find([], "बगीचा", None), [])
+
+
 if __name__ == "__main__":
     unittest.main()
