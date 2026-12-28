@@ -42,9 +42,9 @@ SAMPLE_DOCS: dict[str, str] = {
 }
 
 TEXT_SIZES: dict[str, dict[str, str]] = {
-    "Normal": {"body": "18px", "headline": "24px", "section": "22px"},
-    "Large": {"body": "21px", "headline": "28px", "section": "25px"},
-    "Extra Large": {"body": "24px", "headline": "32px", "section": "28px"},
+    "Normal": {"body": "20px", "headline": "28px", "section": "28px"},
+    "Large": {"body": "22px", "headline": "30px", "section": "30px"},
+    "Extra Large": {"body": "25px", "headline": "34px", "section": "32px"},
 }
 
 SPOKEN_SCAM_PREFIXES: dict[str, str] = {
@@ -436,5 +436,14 @@ def build_theme_css(sizes: dict[str, str]) -> str:
         .st-key-menu [data-testid="stHorizontalBlock"] {{ flex-direction: row; flex-wrap: wrap; gap: 0.6rem; }}
         .st-key-menu [data-testid="stColumn"] {{ min-width: calc(50% - 0.4rem) !important; flex: 1 1 calc(50% - 0.4rem) !important; }}
     }}
+    .stApp {{ background-color: #fbf6ec; color: #2b1a12; line-height: 1.6; }}
+    .gs-hero {{ background: #6e2a1e !important; box-shadow: none; }}
+    [data-testid="stMarkdownContainer"] p, [data-testid="stMarkdownContainer"] li, input, textarea {{ font-size: {sizes["body"]} !important; font-family: 'Noto Sans', 'Noto Sans Devanagari', sans-serif; }}
+    h3, .gs-step {{ font-size: {sizes["section"]} !important; }}
+    .stButton button, .stLinkButton a, .stDownloadButton button, [data-testid="stFormSubmitButton"] button {{ min-height: 60px; border-radius: 16px; }}
+    button[kind="primary"], a[kind="primary"] {{ background: #8c2f1b !important; border-color: #8c2f1b !important; color: #fffaf0 !important; }}
+    button[kind="primary"] *, a[kind="primary"] * {{ color: #fffaf0 !important; }}
+    [data-testid="stCaptionContainer"] p {{ color: #4a352a !important; }}
+    .stApp .st-key-menu .stButton button[kind="primary"] {{ background: #8c2f1b !important; color: #fffaf0 !important; border: 2px solid #8c2f1b !important; }}
     </style>
     """

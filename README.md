@@ -14,6 +14,9 @@ The home screen puts first whoever has waited longest, what to talk about, a one
 ## Why I built it
 My grandparents speak Mewari, but prescriptions, bills and bank messages arrive in tiny English print. GharSaathi explains them in large text and a slow, clear voice.
 
+## Made for grandparents
+One big Call button per person, main actions in Hindi or Mewari, and a **How do I use this?** button that reads the steps aloud.
+
 ## The loop: remember, reach out, connect, remember again
 | Section | What happens |
 |---|---|

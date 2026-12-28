@@ -62,18 +62,48 @@ def starters(person, api_key):
         return [f"Last time you noted: {note}. How is that going?", GENERAL[0]]
 
 
-def render_home(api_key, save_contacts, speak):
-    st.markdown("### 🏡 Today's Family Moment")
-    st.caption("Your family's little bridge home")
+HELP = {
+    "home": [("Find the person with the star.", "तारे वाले नाम को देखें।", "तारा वाळो नाम देखो।"),
+             ("Press the big Call button.", "फ़ोन वाला बटन दबाएँ।", "फोन वाळो बटन दबावो।"),
+             ("After talking, press We talked.", "बात के बाद 'बात हो गई' दबाएँ।", "बात पछै 'बात व्हेगी' दबावो।")],
+    "letter": [("Press the microphone and speak.", "माइक दबाकर बोलें।", "माइक दबा'र बोलो।"),
+               ("Press the microphone again to stop.", "रुकने के लिए फिर दबाएँ।", "रुकण सारू पाछो दबावो।"),
+               ("Send it on WhatsApp.", "व्हाट्सऐप पर भेजें।", "व्हाट्सऐप पै भेजो।")],
+    "memories": [("Look at the photos.", "फ़ोटो देखें।", "फोटू देखो।"),
+                 ("Press Hear this memory.", "'यह याद सुनें' दबाएँ।", "'आ याद सुणो' दबावो।")],
+    "paper": [("Take a photo of the paper.", "कागज़ की फ़ोटो लें।", "कागद री फोटू लो।"),
+              ("Wait a little.", "थोड़ा रुकें।", "थोड़ो ठमो।"),
+              ("Listen to the answer.", "जवाब सुनें।", "जवाब सुणो।")],
+}
+
+
+def how_to(mode, tr, speak):
+    """A read-aloud guide, so nobody has to remember the steps."""
+    steps = HELP.get("paper" if mode == "other" else mode)
+    if steps and st.button(tr("❓ How do I use this? (listen)", "❓ कैसे करें? (सुनें)", "❓ कीकर करां? (सुणो)"), key="how_to", width="stretch"):
+        lines = [f"{i}. {tr(*step)}" for i, step in enumerate(steps, 1)]
+        for line in lines:
+            st.markdown(f"#### {line}")
+        speak(" ".join(lines))
+
+
+def render_home(api_key, save_contacts, speak, tr):
+    st.markdown("### " + tr("Whom would you like to talk to today?", "आज किससे बात करेंगे?", "आज किण सूं बात करोला?"))
     people = st.session_state.family_contacts
     for h in fn.upcoming_highlights(people, st.session_state.family_events):
         if "Time to call" not in h["text"]:
             st.info(h["text"])
     if not people:
+        st.info(tr("Welcome! 1. Choose your language above. 2. Add one family member below. 3. Press Call.",
+                   "स्वागत है! 1. ऊपर भाषा चुनें। 2. नीचे एक अपने का नाम जोड़ें। 3. फ़ोन दबाएँ।",
+                   "पधारो! 1. ऊपर भासा चुणो। 2. नीचे एक आपणा रो नाम जोड़ो। 3. फोन दबावो।"))
         add_person(people, save_contacts)
         return
-    st.caption(f"This week in our family: {fn.people_called_this_week(people)} called · "
-               f"{len(st.session_state.memories)} memories saved")
+    st.caption(tr("Talked this week", "इस हफ़्ते बात हुई", "इण हफ्ता बात व्ही") + f": {fn.people_called_this_week(people)}")
+    ideas = [("Ask what they ate today.", "पूछें, आज क्या खाया?", "पूछो, आज कांई जीम्या?"),
+             ("Ask how their day was.", "पूछें, दिन कैसा रहा?", "पूछो, दिन कस्यो रह्यो?"),
+             ("Tell them one old memory.", "एक पुरानी याद सुनाएँ।", "एक जूनी याद सुणावो।")]
+    st.info("💡 " + tr(*ideas[date.today().toordinal() % len(ideas)]))
     first = fn.next_person_to_call(people)
     for i in sorted(range(len(people)), key=lambda i: i != first):
         p = people[i]
@@ -87,6 +117,20 @@ def render_home(api_key, save_contacts, speak):
                     p["pending"] = ""
                     save_contacts(people)
                     st.rerun()
+            digits = re.sub(r"\D", "", p["phone"])
+            if len(digits) >= 10:
+                tel = f"tel:{'+' if p['phone'].startswith('+') else ''}{digits}"
+                st.link_button(tr("📞 Call", "📞 फ़ोन करें", "📞 फोन करो"), tel, type="primary", width="stretch")
+                wa = digits if len(digits) > 10 else "91" + digits
+                st.link_button(tr("💬 WhatsApp", "💬 व्हाट्सऐप", "💬 व्हाट्सऐप"), f"https://wa.me/{wa}", width="stretch")
+            else:
+                st.warning(tr("The phone number is not complete.", "फ़ोन नंबर पूरा नहीं है।", "फोन नंबर पूरो कोनी।"))
+            if st.button(tr("✅ We talked", "✅ बात हो गई", "✅ बात व्हेगी"), key=f"done_{i}", width="stretch"):
+                p["last_called"] = date.today().isoformat()
+                save_contacts(people)
+                st.rerun()
+            if not st.toggle(tr("More", "और देखें", "और देखो"), key=f"more_{i}"):
+                continue
             with st.popover("📷 Photo"):
                 pic = st.file_uploader("Their photo", type=["png", "jpg", "jpeg"], key=f"pic_{i}")
                 if pic is not None and st.button("Use photo", key=f"usepic_{i}"):
@@ -97,31 +141,26 @@ def render_home(api_key, save_contacts, speak):
                     except ValueError as exc:
                         st.error(str(exc))
             st.caption(f"Last talked: {p['last_called']}" if p["last_called"] else "No call noted yet")
-            digits = re.sub(r"\D", "", p["phone"])
-            if len(digits) >= 10:
-                a, b = st.columns(2)
-                a.link_button("📞 Call", f"tel:{'+' if p['phone'].startswith('+') else ''}{digits}", width="stretch")
-                wa = digits if len(digits) > 10 else "91" + digits
-                b.link_button("💬 WhatsApp", f"https://wa.me/{wa}?text={quote('Thinking of you.')}", width="stretch")
-            else:
-                st.caption("Add a full phone number to call.")
             if st.button("💡 What can we talk about?", key=f"talk_{i}", width="stretch"):
                 st.session_state[f"ideas_{i}"] = starters(p, api_key)
             for idea in st.session_state.get(f"ideas_{i}", []):
                 st.markdown(f"- {html.escape(idea)}")
             if st.session_state.get(f"ideas_{i}") and st.button("🔊 Read these aloud", key=f"say_{i}"):
                 speak(" ".join(st.session_state[f"ideas_{i}"]))
-            with st.expander("✅ We talked. What about?"):
+            with st.expander("📝 What did you talk about?"):
                 capture(i, p, api_key, save_contacts)
     add_person(people, save_contacts)
 
 
 def add_person(people, save_contacts):
     with st.expander("➕ Add a family member", expanded=not people):
-        with st.form("add_person", clear_on_submit=True):
+        with st.form("add_person", clear_on_submit=False):
             name = st.text_input("Name · नाम")
-            phone = st.text_input("Phone with country code · फ़ोन", placeholder="+91...")
-            if st.form_submit_button("Save", width="stretch") and name.strip():
+            phone = st.text_input("Phone with country code · फ़ोन", placeholder="98XXXXXXXX")
+            if st.form_submit_button("✅ Save · सेव करें", type="primary", width="stretch"):
+                if not name.strip() or len(re.sub(r"\D", "", phone)) < 10:
+                    st.error("Please write the name and all 10 digits. नाम और पूरे 10 अंक लिखें।")
+                    return
                 people.append({"name": name.strip(), "phone": phone.strip(), "memory_note": "",
                                "cadence": "Every week", "last_called": ""})
                 save_contacts(people)

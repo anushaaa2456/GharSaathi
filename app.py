@@ -429,7 +429,13 @@ with st.sidebar:
         "Voice Agents (Samvaad), and Cowork."
     )
 
-text_size_label = st.radio("Text size · अक्षर", list(TEXT_SIZES), index=1, horizontal=True)
+saved = st.session_state.pop("saved_prefs", {})
+if saved.get("size") in TEXT_SIZES:
+    st.session_state.text_size = saved["size"]
+if saved.get("language") in LANGUAGES:
+    st.session_state.language_label = st.session_state.main_language_picker = saved["language"]
+st.session_state.setdefault("text_size", list(TEXT_SIZES)[1])
+text_size_label = st.radio("Text size · अक्षर", list(TEXT_SIZES), key="text_size", horizontal=True)
 sizes = TEXT_SIZES[text_size_label]
 
 # Warm, high-contrast CSS tuned for older eyes (explicit dark ink on cream cards in all themes)
@@ -453,12 +459,12 @@ if st.session_state.family_bg:
         unsafe_allow_html=True,
     )
 
+st.session_state.setdefault("main_language_picker", st.session_state.language_label)
 lang_col, reset_col = st.columns([2.2, 1], vertical_alignment="bottom")
 with lang_col:
     selected_lang = st.selectbox(
-        "Speaking language",
+        "Speaking language · भाषा",
         list(LANGUAGES.keys()),
-        index=list(LANGUAGES.keys()).index(st.session_state.language_label),
         key="main_language_picker",
     )
     if selected_lang != st.session_state.language_label:
@@ -575,8 +581,20 @@ def speak(text: str, code: str = "") -> None:
         st.caption(msg)
 
 
+if st.session_state.mode != "home":
+    st.button(tr("⬅️ Back", "⬅️ वापस", "⬅️ पाछा"), key="back", width="stretch", on_click=open_mode, args=("home",))
+HEADINGS = {
+    "paper": ("Show us your paper", "अपना कागज़ दिखाएँ", "आपणो कागद दिखावो"),
+    "other": ("Speak your question", "अपना सवाल बोलें", "आपणो सवाल बोलो"),
+    "letter": ("Send a message to your family", "अपनों को संदेश भेजें", "आपणा ने संदेसो भेजो"),
+    "memories": ("Would you like to see an old photo?", "पुरानी फ़ोटो देखेंगे?", "जूनी फोटू देखोला?"),
+}
+if st.session_state.mode in HEADINGS:
+    st.markdown("### " + tr(*HEADINGS[st.session_state.mode]))
+bridge.how_to(st.session_state.mode, tr, speak)
+
 if st.session_state.mode == "home":
-    bridge.render_home(active_key or None, save_contacts, speak)
+    bridge.render_home(active_key or None, save_contacts, speak, tr)
     st.button("🎂 Birthdays and reminders", key="btn_reminders", width="stretch", on_click=open_mode, args=("reminders",))
 
 if st.session_state.mode in ("paper", "other"):
@@ -973,7 +991,7 @@ elif st.session_state.mode == "letter":
         '<div class="gs-hint">Talk naturally. GharSaathi cleans up pauses, fixes dates and numbers, and prepares a neat WhatsApp letter (with an English copy for grandkids!).</div>',
         unsafe_allow_html=True,
     )
-    letter_audio = st.audio_input("Tap to speak your family letter", key="voice_letter_mic")
+    letter_audio = st.audio_input(tr("🎤 Record a message for your family", "🎤 अपनों के लिए संदेश बोलें", "🎤 आपणा सारू संदेसो बोलो"), key="voice_letter_mic")
     if letter_audio is not None:
         l_bytes = letter_audio.getvalue()
         l_sig = audio_signature(l_bytes)
@@ -1085,7 +1103,7 @@ elif st.session_state.mode == "other":
                 st.session_state.summary_audio = None
                 st.rerun()
 
-    other_audio = st.audio_input("Tap to speak what you need", key="other_help_mic")
+    other_audio = st.audio_input(tr("🎤 Speak your question", "🎤 सवाल बोलें", "🎤 सवाल बोलो"), key="other_help_mic")
     if other_audio is not None:
         o_bytes = other_audio.getvalue()
         o_sig = audio_signature(o_bytes)
@@ -1176,7 +1194,7 @@ elif st.session_state.mode == "paper":
                 st.error(str(exc))
 
     uploaded = st.file_uploader(
-        "Upload a photo or PDF of your paper",
+        "Choose a photo of your paper",
         type=["pdf", "png", "jpg", "jpeg"],
     )
 
@@ -1516,7 +1534,7 @@ if st.session_state.result:
         unsafe_allow_html=True,
     )
 
-    q_audio = st.audio_input("Tap to speak your question", key="grandparent_mic")
+    q_audio = st.audio_input(tr("🎤 Ask about this paper", "🎤 इस कागज़ के बारे में पूछें", "🎤 इण कागद रे बारे में पूछो"), key="grandparent_mic")
     if q_audio is not None:
         q_bytes = q_audio.getvalue()
         sig = audio_signature(q_bytes)
@@ -1703,7 +1721,8 @@ else:
         "Tip: Add trusted family names and numbers in **🎂 Birthdays & Calls** or the left sidebar (`>>` top-left) for one-tap calling."
     )
 
-with st.expander("👪 For family and judges: how this works"):
+if st.session_state.mode == "paper":
+  with st.expander("👪 For family and judges: how this works"):
     st.markdown(
         "- **Reading:** Document AI, then Sarvam Prism (scam check), Mayura and Sarvam 105B\n"
         "- **Voice:** Saaras listens, Dictate tidies letters, Bulbul or Content Studio speaks\n"
@@ -1712,19 +1731,23 @@ with st.expander("👪 For family and judges: how this works"):
     )
 
 st.divider()
-st.caption("Made with ❤️ for our grandparents · Powered by Sarvam AI (tap `>>` top-left for text size, voice, and family contacts).")
+st.caption("Made with ❤️ for our grandparents · Family settings are under the >> button at the top left.")
 
 # Read the phone's copy once, then keep it up to date
 restored = st.session_state.get("phone_restored", False)
 payload = json.dumps(
-    {"contacts": st.session_state.family_contacts, "events": st.session_state.family_events},
+    {"contacts": st.session_state.family_contacts, "events": st.session_state.family_events,
+     "prefs": {"size": text_size_label, "language": language_label}},
     ensure_ascii=False,
 )
 stored = phone_memory(value=payload if restored else "", key="phone_memory", default=None)
 if not restored and stored is not None:
     st.session_state.phone_restored = True
     try:
-        contacts, events = clean_backup(json.loads(stored))
+        data = json.loads(stored)
+        contacts, events = clean_backup(data)
+        if isinstance(data.get("prefs"), dict):
+            st.session_state.saved_prefs = data["prefs"]
         if contacts and not st.session_state.family_contacts:
             st.session_state.family_contacts = contacts
         if events and not st.session_state.family_events:
