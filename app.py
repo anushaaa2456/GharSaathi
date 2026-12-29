@@ -29,6 +29,7 @@ import memories
 import help_me
 import story
 import sarvam_client
+import scrapbook as sb
 import ui_helpers
 
 # Guard against stale module caches during Streamlit Cloud hot reloads
@@ -36,6 +37,8 @@ if not hasattr(sarvam_client, "place_voice_agent_call"):
     sarvam_client = importlib.reload(sarvam_client)
 if not hasattr(ui_helpers, "clean_backup"):
     ui_helpers = importlib.reload(ui_helpers)
+if not hasattr(sb, "home_welcome_html"):
+    sb = importlib.reload(sb)
 
 CALL_CADENCES = family_notebook.CALL_CADENCES
 EVENT_TYPES = family_notebook.EVENT_TYPES
@@ -100,6 +103,8 @@ def load_contacts() -> list[dict[str, str]]:
                 {
                     "name": str(c.get("name", "")).strip(),
                     "phone": str(c.get("phone", "")).strip(),
+                    "relationship": str(c.get("relationship") or "").strip(),
+                    "nickname": str(c.get("nickname") or "").strip(),
                     "memory_note": str(c.get("memory_note", "")).strip(),
                     "cadence": str(c.get("cadence") or "No reminder"),
                     "last_called": str(c.get("last_called") or "").strip(),
@@ -160,6 +165,7 @@ def init_state() -> None:
     st.session_state.setdefault("wish_audio", None)
     st.session_state.setdefault("model_compare", None)
     st.session_state.setdefault("memories", [])
+    st.session_state.setdefault("open_memory_idx", None)
     st.session_state.setdefault("family_bg", "")
     st.session_state.setdefault("memory_story", "")
     st.session_state.setdefault("memory_audio", {})
@@ -449,15 +455,13 @@ if not SETUP:
 text_size_label = st.radio("Text size · अक्षर", list(TEXT_SIZES), key="text_size", horizontal=True)
 sizes = TEXT_SIZES[text_size_label]
 
-# Warm, high-contrast CSS tuned for older eyes (explicit dark ink on cream cards in all themes)
+# Scrapbook design system CSS (high-contrast inks, vintage paper textures, large touch targets)
 st.markdown(
     build_theme_css(sizes)
-    + f"""
-    <div class="gs-hero">
-        <h1>🏡 GharSaathi</h1>
-        <p>Show any confusing paper or ask for help with anything. Hear warm, simple answers in <strong>{html.escape(language_label.split(" ")[0])}</strong>, and stay close to family.</p>
-    </div>
-    """,
+    + sb.hero_html(
+        language_label.split(" ")[0],
+        "Show any confusing paper, send voice postcards, keep family memories, and hear warm answers in",
+    ),
     unsafe_allow_html=True,
 )
 
@@ -595,13 +599,30 @@ def speak(text: str, code: str = "") -> None:
 if st.session_state.mode != "home":
     st.button(tr("⬅️ Back", "⬅️ वापस", "⬅️ पाछा"), key="back", width="stretch", on_click=open_mode, args=("home",))
 HEADINGS = {
-    "paper": ("Show us your paper", "अपना कागज़ दिखाएँ", "आपणो कागद दिखावो"),
-    "other": ("Speak your question", "अपना सवाल बोलें", "आपणो सवाल बोलो"),
-    "letter": ("Send a message to your family", "अपनों को संदेश भेजें", "आपणा ने संदेसो भेजो"),
-    "memories": ("Would you like to see an old photo?", "पुरानी फ़ोटो देखेंगे?", "जूनी फोटू देखोला?"),
+    "paper": (
+        ("everyday help desk", "सुविधा मेज़", "रोज रो काम"),
+        ("Show us your paper", "अपना कागज़ दिखाएँ", "आपणो कागद दिखावो"),
+        ("Take a photo, upload a slip, or paste a message to hear it simply.", "फ़ोटो लें या कागज़ पेस्ट करें और आसान भाषा में सुनें।", "फोटू लो या कागद लिखो अर सोरी भाषा में सुणो।"),
+    ),
+    "other": (
+        ("ask anything", "कुछ भी पूछें", "काईं भी पूछो"),
+        ("Speak your question", "अपना सवाल बोलें", "आपणो सवाल बोलो"),
+        ("No problem is too small. Speak or tap a quick starter below.", "कोई भी छोटा-बड़ा सवाल बोलकर पूछ सकते हैं।", "कोई भी सवाल बोल'र पूछ सको।"),
+    ),
+    "letter": (
+        ("voice postcards", "आवाज़ पोस्टकार्ड", "बोली पोस्टकार्ड"),
+        ("Send a message to your family", "अपनों को संदेश भेजें", "आपणा ने संदेसो भेजो"),
+        ("Speak naturally and we turn it into a neat postcard for WhatsApp.", "बस बोलें, हम सुंदर संदेश तैयार कर देंगे।", "बस बोलो, म्हे सुंदर संदेसो त्यार कर देवांला।"),
+    ),
+    "memories": (
+        ("our photo album", "हमारा एल्बम", "आपणो एल्बम"),
+        ("Would you like to see an old photo?", "पुरानी फ़ोटो देखेंगे?", "जूनी फोटू देखोला?"),
+        ("Tap any Polaroid to open the story, hear it aloud, or save a keepsake.", "किसी भी फ़ोटो को खोलकर कहानी पढ़ें और सुनें।", "कोई भी फोटू खोल'र वात सुणो।"),
+    ),
 }
 if st.session_state.mode in HEADINGS:
-    st.markdown("### " + tr(*HEADINGS[st.session_state.mode]))
+    hk, hh, hhint = HEADINGS[st.session_state.mode]
+    st.markdown(sb.chapter_banner_html(tr(*hk), tr(*hh), tr(*hhint)), unsafe_allow_html=True)
 bridge.how_to(st.session_state.mode, tr, speak)
 if st.session_state.mode == "home":
     bridge.guide(tr, speak)
@@ -609,18 +630,58 @@ if st.session_state.mode == "home":
 if st.session_state.mode == "home":
     hour = datetime.now(timezone(timedelta(hours=5, minutes=30))).hour
     part = 0 if hour < 12 else 1 if hour < 17 else 2
-    st.markdown("### " + ["🌅 ", "🌤️ ", "🪔 "][part] + tr(
+    greeting_text = tr(
         ["Good morning", "Good afternoon", "Good evening"][part],
-        ["सुप्रभात", "नमस्ते", "शुभ संध्या"][part], "राम राम सा"))
-    st.button(tr("📖 Today's story: tell it to your family", "📖 आज की कहानी सुनाएँ", "📖 आज री वात सुणावो"),
-              key="btn_story", type="primary", width="stretch", on_click=open_mode, args=("story",))
-    st.button(tr("🙏 Help me do this", "🙏 यह काम करने में मदद करो", "🙏 आ काम करण में मदद करो"),
-              key="btn_help_me", type="primary", width="stretch", on_click=open_mode, args=("help_me",))
+        ["सुप्रभात", "नमस्ते", "शुभ संध्या"][part],
+        "राम राम सा",
+    )
+    people_now = st.session_state.family_contacts
+    events_now = st.session_state.family_events
+    upcoming_bday_count = len([h for h in upcoming_highlights(people_now, events_now) if h["kind"] == "event"])
+    pending_msg_count = sum(bool(p.get("pending")) for p in people_now)
     waiting = sum(r["status"] != "done" for r in st.session_state.setdefault("requests", []))
+    st.markdown(
+        sb.home_welcome_html(
+            greeting=greeting_text,
+            greeting_icon=["🌅", "🌤️", "🪔"][part],
+            called_week=family_notebook.people_called_this_week(people_now),
+            total_people=len(people_now),
+            waiting_reqs=waiting,
+            upcoming_birthdays=upcoming_bday_count,
+            pending_msgs=pending_msg_count,
+            tr_corner=tr("our little family corner", "हमारा प्यारा परिवार कोना", "आपणो प्यारो परिवार कोनो"),
+        ),
+        unsafe_allow_html=True,
+    )
+    h_col1, h_col2 = st.columns(2)
+    with h_col1:
+        st.button(
+            tr("📖 Today's story", "📖 आज की कहानी", "📖 आज री वात"),
+            key="btn_story",
+            width="stretch",
+            on_click=open_mode,
+            args=("story",),
+        )
+    with h_col2:
+        st.button(
+            tr("🙏 Help me do this", "🙏 काम में मदद करो", "🙏 काम में मदद करो"),
+            key="btn_help_me",
+            width="stretch",
+            on_click=open_mode,
+            args=("help_me",),
+        )
     if waiting:
-        st.warning(tr("Requests not finished", "अधूरे काम", "अधूरा काम") + f": {waiting}")
-    bridge.render_home(active_key or None, save_contacts, speak, tr)
-    st.button("🎂 Birthdays and reminders", key="btn_reminders", width="stretch", on_click=open_mode, args=("reminders",))
+        st.markdown(
+            sb.sticky_note_html(
+                status_label=tr("A little reminder", "छोटा सा रिमाइंडर", "छोटो सो यादगार"),
+                title=tr("Requests not finished", "अधूरे काम", "अधूरा काम") + f": {waiting}",
+                tone="butter",
+            ),
+            unsafe_allow_html=True,
+        )
+    bridge.render_home(active_key or None, save_contacts, speak, tr, on_voice_shortcut=lambda: open_mode("letter"))
+    st.markdown(sb.scrapbook_divider_html(tr("family calendar", "परिवार कैलेंडर", "परिवार कैलेंडर")), unsafe_allow_html=True)
+    st.button(tr("🎂 Birthdays and reminders", "🎂 जन्मदिन और यादें", "🎂 जलमदिन अर यादगार"), key="btn_reminders", width="stretch", on_click=open_mode, args=("reminders",))
 
 if st.session_state.mode == "help_me":
     st.session_state.setdefault("requests", [])
@@ -644,46 +705,93 @@ if st.session_state.mode == "paper":
                 st.rerun()
 
 if st.session_state.mode == "memories":
-    st.markdown('<div class="gs-step">Our family memories</div>', unsafe_allow_html=True)
     items: list[dict[str, str]] = st.session_state.memories
-    if not items:
-        st.info("No memories yet. Ask someone in the family to add the first photo below.")
-
-    query = st.text_input("🔎 Find a memory", placeholder="e.g., Diwali, wedding, Dadi's childhood") if items else ""
-    shown = bridge.find(items, query, active_key or None) if query else items
-    if query and not shown:
-        st.info("No saved memory matches those words.")
-    cols = st.columns(2)
-    for i, m in enumerate(shown):
-        with cols[i % 2]:
-            year = f"<div>{html.escape(m['year'])}</div>" if m["year"] else ""
+    open_idx = st.session_state.get("open_memory_idx")
+    if open_idx is not None and 0 <= open_idx < len(items):
+        m_open = items[open_idx]
+        if st.button(tr("⬅️ Back to all photos", "⬅️ सभी फ़ोटो पर लौटें", "⬅️ सब फोटू पै पाछा"), key="close_mem_detail", width="stretch"):
+            st.session_state.open_memory_idx = None
+            st.rerun()
+        st.markdown(sb.memory_detail_html(m_open), unsafe_allow_html=True)
+        if m_open.get("audio"):
+            st.markdown(sb.audio_banner_html(tr("Saved family voice recording", "सहेजी हुई आवाज़", "राख्योड़ी बोली")), unsafe_allow_html=True)
+            st.audio(base64.b64decode(m_open["audio"]), format="audio/wav")
+        if st.button(tr("🔊 Hear this memory", "🔊 यह याद सुनें", "🔊 आ याद सुणो"), key=f"hear_detail_{open_idx}", type="primary", width="stretch"):
+            with st.spinner("Getting the story ready..."):
+                wav, note = synthesize_audio_safe(
+                    f"{m_open['title']}. {m_open['year']}. {m_open['story']}",
+                    lang_cfg["code"], speaker, pace, active_key or None,
+                )
+            st.session_state.memory_audio = {"index": open_idx, "wav": wav, "note": note}
+        played_d = st.session_state.memory_audio
+        if played_d.get("index") == open_idx:
+            if played_d.get("wav"):
+                st.markdown(sb.audio_banner_html(tr("Listening to this memory", "यह याद सुन रहे हैं", "आ याद सुण रिया हां")), unsafe_allow_html=True)
+                st.audio(played_d["wav"], format="audio/wav", autoplay=True)
+            if played_d.get("note"):
+                st.caption(played_d["note"])
+        with st.popover("🗑️ Remove this memory"):
+            if st.button("Yes, remove this memory", key=f"delmem_detail_{open_idx}"):
+                items.pop(open_idx)
+                st.session_state.open_memory_idx = None
+                st.session_state.memory_audio = {}
+                st.rerun()
+    else:
+        if not items:
             st.markdown(
-                f'<div class="gs-photo"><img src="data:image/jpeg;base64,{m["image"]}" alt="{html.escape(m["title"])}">'
-                f'<strong>{html.escape(m["title"])}</strong>{year}<p>{html.escape(m["story"])}</p></div>',
+                sb.sticky_note_html(
+                    status_label=tr("Empty album page", "खाली पन्ना", "खाली पन्नो"),
+                    title=tr("No memories yet", "अभी कोई याद नहीं है", "हाल कोई याद कोनी"),
+                    message=tr("Ask someone in the family to add the first photo below.", "नीचे से परिवार की पहली फ़ोटो जोड़ें।", "नीचे सूं घर री पैली फोटू जोड़ो।"),
+                    tone="peach",
+                ),
                 unsafe_allow_html=True,
             )
-            if m.get("audio"):
-                st.audio(base64.b64decode(m["audio"]), format="audio/wav")
-            if m.get("tags"):
-                st.caption(m["tags"])
-            with st.popover("🗑️ Remove"):
-                if st.button("Yes, remove this memory", key=f"delmem_{items.index(m)}"):
-                    items.remove(m)
-                    st.session_state.memory_audio = {}
-                    st.rerun()
-            if st.button(tr("🔊 Hear this memory", "🔊 यह याद सुनें", "🔊 आ याद सुणो"), key=f"hear_{items.index(m)}", width="stretch"):
-                with st.spinner("Getting the story ready..."):
-                    wav, note = synthesize_audio_safe(
-                        f"{m['title']}. {m['year']}. {m['story']}",
-                        lang_cfg["code"], speaker, pace, active_key or None,
-                    )
-                st.session_state.memory_audio = {"index": items.index(m), "wav": wav, "note": note}
-            played = st.session_state.memory_audio
-            if played.get("index") == items.index(m):
-                if played.get("wav"):
-                    st.audio(played["wav"], format="audio/wav", autoplay=True)
-                if played.get("note"):
-                    st.caption(played["note"])
+
+        query = st.text_input("🔎 Find a memory", placeholder="e.g., Diwali, wedding, Dadi's childhood") if items else ""
+        shown = bridge.find(items, query, active_key or None) if query else items
+        if query and not shown:
+            st.info("No saved memory matches those words.")
+        cols = st.columns(2)
+        for i, m in enumerate(shown):
+            real_idx = items.index(m)
+            with cols[i % 2]:
+                st.markdown(
+                    sb.polaroid_html(
+                        image_b64=m["image"],
+                        title=m["title"],
+                        year=m.get("year", ""),
+                        story=m.get("story", ""),
+                        tags=m.get("tags", ""),
+                        index=i,
+                        compact=True,
+                    ),
+                    unsafe_allow_html=True,
+                )
+                mc1, mc2 = st.columns(2)
+                with mc1:
+                    if st.button(tr("📖 Open", "📖 खोलें", "📖 खोलो"), key=f"openmem_{real_idx}", width="stretch"):
+                        st.session_state.open_memory_idx = real_idx
+                        st.rerun()
+                with mc2:
+                    if st.button(tr("🔊 Hear", "🔊 सुनें", "🔊 सुणो"), key=f"hear_{real_idx}", width="stretch"):
+                        with st.spinner("Getting the story ready..."):
+                            wav, note = synthesize_audio_safe(
+                                f"{m['title']}. {m['year']}. {m['story']}",
+                                lang_cfg["code"], speaker, pace, active_key or None,
+                            )
+                        st.session_state.memory_audio = {"index": real_idx, "wav": wav, "note": note}
+                played = st.session_state.memory_audio
+                if played.get("index") == real_idx:
+                    if played.get("wav"):
+                        st.audio(played["wav"], format="audio/wav", autoplay=True)
+                    if played.get("note"):
+                        st.caption(played["note"])
+                with st.popover("🗑️ Remove"):
+                    if st.button("Yes, remove this memory", key=f"delmem_{real_idx}"):
+                        items.remove(m)
+                        st.session_state.memory_audio = {}
+                        st.rerun()
 
     with st.expander("➕ Add a photo or collage (for family members)", expanded=not items):
         photo = st.file_uploader("Photo or collage", type=["png", "jpg", "jpeg"], key="mem_photo")
@@ -767,9 +875,16 @@ if st.session_state.mode == "memories":
             except (ValueError, UnicodeDecodeError) as exc:
                 st.error(str(exc))
 elif st.session_state.mode == "reminders":
-    st.markdown('<div class="gs-step">2. Family Memory & Call Reminder Notebook</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="gs-hint">Remember every loved one with a short note, log birthdays and anniversaries, set gentle call reminders, and save them straight to your phone calendar.</div>',
+        sb.chapter_banner_html(
+            tr("family calendar notes", "परिवार कैलेंडर नोट", "परिवार कैलेंडर नोट"),
+            tr("Family Reminders & Birthdays", "जन्मदिन और फ़ोन यादगार", "जलमदिन अर फोन यादगार"),
+            tr(
+                "Handwritten notes pinned to your family calendar. Remember every loved one, log birthdays, and save reminders to your phone.",
+                "परिवार के जन्मदिन और ख़ास दिन सहेजें और समय पर फ़ोन करें।",
+                "परिवार रा जलमदिन अर खास दिन राखो अर टेम पै फोन करो।",
+            ),
+        ),
         unsafe_allow_html=True,
     )
 
@@ -782,19 +897,23 @@ elif st.session_state.mode == "reminders":
             c1, c2 = st.columns(2)
             with c1:
                 nb_name = st.text_input("Name", placeholder="e.g., Meena Mausi")
+                nb_rel = st.selectbox("Relationship", sb.RELATIONSHIPS, index=0)
             with c2:
                 nb_phone = st.text_input("Phone number (optional)", placeholder="e.g., 9876543210")
+                nb_nick = st.text_input("Sweet label (optional)", placeholder="e.g., My little sunshine")
             nb_note = st.text_input(
                 "One-line note to remember them by",
                 placeholder="e.g., Loves Udaipur chai, daughter just started college in Pune",
             )
             nb_cadence = st.selectbox("Remind me to call", list(CALL_CADENCES.keys()), index=1)
-            if st.form_submit_button("➕ Save Person & Reminder", width="stretch"):
+            if st.form_submit_button("➕ Save Person & Reminder", type="primary", width="stretch"):
                 if nb_name.strip():
                     st.session_state.family_contacts.append(
                         {
                             "name": nb_name.strip(),
                             "phone": nb_phone.strip(),
+                            "relationship": nb_rel,
+                            "nickname": nb_nick.strip(),
                             "memory_note": nb_note.strip(),
                             "cadence": nb_cadence,
                             "last_called": "",
@@ -808,26 +927,29 @@ elif st.session_state.mode == "reminders":
 
         nb_contacts: list[dict[str, str]] = st.session_state.family_contacts
         if not nb_contacts:
-            st.info("Add your first family member or friend above to remember them and get gentle call reminders.")
+            st.markdown(
+                sb.sticky_note_html(
+                    status_label="Start your family notebook",
+                    title="Add your first family member or friend above",
+                    message="Keep a sweet note and get gentle reminders to call.",
+                    tone="sage",
+                ),
+                unsafe_allow_html=True,
+            )
         for idx, contact in enumerate(list(nb_contacts)):
             status = call_reminder_status(
                 str(contact.get("cadence") or "No reminder"),
                 contact.get("last_called"),
             )
-            badge_color = "#dc2626" if status["overdue"] else ("#d97706" if status["due_today"] else "#15803d")
-            mem_line = (
-                f'<div style="margin-top:0.25rem;color:#4a372c;"><em>Remember:</em> {html.escape(contact["memory_note"])}</div>'
-                if contact.get("memory_note")
-                else ""
-            )
-            last_str = f"Last called: {contact['last_called']}" if contact.get("last_called") else "Not marked called yet"
+            note_tone = "peach" if status["overdue"] else ("butter" if status["due_today"] else "sage")
             st.markdown(
-                f'<div class="gs-contact-card">'
-                f'<div style="font-size:1.18rem;font-weight:800;">{html.escape(contact["name"])}</div>'
-                f'{mem_line}'
-                f'<div style="margin-top:0.35rem;font-weight:700;color:{badge_color};">🔔 {html.escape(status["label"])}</div>'
-                f'<div style="font-size:0.9rem;color:#574337;margin-top:0.15rem;">{html.escape(last_str)} · {html.escape(contact.get("cadence") or "No reminder")}</div>'
-                f'</div>',
+                sb.contact_card_html(contact=contact, is_star=status["overdue"] or status["due_today"])
+                + sb.sticky_note_html(
+                    status_label=f"🔔 {status['label']}",
+                    title=contact.get("cadence") or "No reminder",
+                    tone=note_tone,
+                    done=bool(contact.get("last_called") and not status["overdue"] and not status["due_today"]),
+                ),
                 unsafe_allow_html=True,
             )
             b_cols = st.columns(4)
@@ -892,17 +1014,15 @@ elif st.session_state.mode == "reminders":
             days_left = days_until_annual_event(int(ev["month"]), int(ev["day"]))
             when = "🎉 TODAY!" if days_left == 0 else ("⏰ Tomorrow!" if days_left == 1 else f"In {days_left} days")
             month_str = MONTH_NAMES[int(ev["month"]) - 1]
-            ev_note_html = (
-                f'<div style="color:#4a372c;"><em>Note:</em> {html.escape(ev["note"])}</div>'
-                if ev.get("note")
-                else ""
-            )
             st.markdown(
-                f'<div class="gs-contact-card">'
-                f'<div style="font-size:1.15rem;font-weight:800;">{html.escape(ev["event_type"])}: {html.escape(ev["person"])}</div>'
-                f'<div style="font-weight:700;color:#b45309;">{month_str} {int(ev["day"])} · {when}</div>'
-                f'{ev_note_html}'
-                f'</div>',
+                sb.birthday_note_html(
+                    event_type=str(ev["event_type"]),
+                    person=str(ev["person"]),
+                    date_label=f"{month_str} {int(ev['day'])}",
+                    when_label=when,
+                    note=str(ev.get("note") or ""),
+                    avatar_uri=bridge._match_avatar_for_person(str(ev["person"]), st.session_state.family_contacts),
+                ),
                 unsafe_allow_html=True,
             )
             ec_cols = st.columns(3)
@@ -949,14 +1069,18 @@ elif st.session_state.mode == "reminders":
             wdata = wr["wish"]
             wish_msg = f"{wdata['headline']}\n" + "\n".join(wdata["simple_points"][:2])
             st.markdown(
-                f'<div class="gs-cream-card">'
-                f'<span class="gs-badge">Blessing for {html.escape(wr["person"])}</span>'
-                f'<div class="gs-headline">{html.escape(wdata["headline"])}</div>'
-                + "".join(f'<div class="gs-point">{html.escape(p)}</div>' for p in wdata["simple_points"])
-                + '</div>',
+                sb.postcard_html(
+                    badge=f"Blessing for {wr['person']}",
+                    headline=wdata["headline"],
+                    body_text="\n".join(wdata["simple_points"]),
+                    lang_tag=language_label.split(" ")[0],
+                    stamp_label="WISH",
+                    stamp_tint="#B85D43",
+                ),
                 unsafe_allow_html=True,
             )
             if st.session_state.get("wish_audio"):
+                st.markdown(sb.audio_banner_html("Hear your warm wish aloud"), unsafe_allow_html=True)
                 st.audio(st.session_state.wish_audio, format="audio/wav")
             wa_target = normalize_phone_digits(wr["phone"]) if wr.get("phone") else ""
             st.link_button(
@@ -1018,9 +1142,16 @@ elif st.session_state.mode == "reminders":
             except (ValueError, UnicodeDecodeError, AttributeError) as exc:
                 st.error(f"Could not read backup file: {exc}")
 elif st.session_state.mode == "letter":
-    st.markdown('<div class="gs-step">2. Speak a message for your family</div>', unsafe_allow_html=True)
     st.markdown(
-        '<div class="gs-hint">Talk naturally. GharSaathi cleans up pauses, fixes dates and numbers, and prepares a neat WhatsApp letter (with an English copy for grandkids!).</div>',
+        sb.chapter_banner_html(
+            tr("write a voice postcard", "आवाज़ पोस्टकार्ड लिखें", "बोली पोस्टकार्ड लिखो"),
+            tr("Speak a message for your family", "अपनों के लिए संदेश बोलें", "आपणा सारू संदेसो बोलो"),
+            tr(
+                "Talk naturally. GharSaathi cleans pauses, keeps dates clear, and prepares a lovely postcard (plus an English copy for grandkids).",
+                "आराम से बोलें। हम इसे साफ पोस्टकार्ड में बदलकर परिवार के लिए तैयार कर देंगे।",
+                "आराम सूं बोलो। म्हे इणने साफ पोस्टकार्ड में बणा'र त्यार कर देवांला।",
+            ),
+        ),
         unsafe_allow_html=True,
     )
     letter_audio = st.audio_input(tr("🎤 Record a message for your family", "🎤 अपनों के लिए संदेश बोलें", "🎤 आपणा सारू संदेसो बोलो"), key="voice_letter_mic")
@@ -1058,18 +1189,25 @@ elif st.session_state.mode == "letter":
     if st.session_state.letter_result:
         lr = st.session_state.letter_result
         st.markdown(
-            f"""
-            <div class="gs-cream-card">
-                <span class="gs-badge">Clean Voice Letter (Dictate)</span>
-                <div class="gs-headline">Ready to send to family!</div>
-                <div class="gs-point">{html.escape(lr["text"])}</div>
-            </div>
-            """,
+            sb.postcard_html(
+                badge="Your voice postcard",
+                headline="Ready to send to family!",
+                body_text=lr["text"],
+                lang_tag=language_label.split(" ")[0],
+                footer_note="Cleaned gently with Dictate so every word is easy to read.",
+                stamp_label="LOVE",
+                stamp_tint="#B85D43",
+            ),
             unsafe_allow_html=True,
         )
         if lr.get("english"):
             st.markdown(
-                f'<div class="gs-dates-box"><strong>English copy for grandkids:</strong><br>{html.escape(lr["english"])}</div>',
+                sb.sticky_note_html(
+                    status_label="English copy for grandkids",
+                    title="Easy English version",
+                    message=lr["english"],
+                    tone="butter",
+                ),
                 unsafe_allow_html=True,
             )
         if lr.get("transcript") and lr["transcript"] != lr["text"]:
@@ -1089,9 +1227,20 @@ elif st.session_state.mode == "letter":
                 st.error(f"{exc} You can still send the original.")
         done = st.session_state.get("letter_tr")
         if done and done[0] == lr["text"] and to_lang != "No translation" and done[2] == bridge.LANGS[to_lang]:
-            st.markdown(f"**Translated:** {html.escape(done[1])}")
+            st.markdown(
+                sb.postcard_html(
+                    badge=f"Translated postcard ({to_lang})",
+                    headline=f"Ready in {to_lang}",
+                    body_text=done[1],
+                    lang_tag=to_lang,
+                    stamp_label="SEND",
+                    stamp_tint="#557153",
+                ),
+                unsafe_allow_html=True,
+            )
             wav, _ = synthesize_audio_safe(done[1], done[2], speaker, pace, active_key or None)
             if wav:
+                st.markdown(sb.audio_banner_html(f"Preview your postcard in {to_lang}"), unsafe_allow_html=True)
                 st.audio(wav, format="audio/wav")
                 st.download_button("⬇️ Save audio to attach in WhatsApp", wav, "message.wav", "audio/wav", width="stretch")
             wa_letter = f"{done[1]}\n\n(Original: {lr['text']})"
@@ -1111,7 +1260,7 @@ elif st.session_state.mode == "letter":
                 f"https://wa.me/?text={quote(wa_letter)}",
                 width="stretch",
             )
-    st.divider()
+    st.markdown(sb.scrapbook_divider_html("or listen to a message"), unsafe_allow_html=True)
     bridge.render_incoming(active_key or None, speak, save_contacts)
 elif st.session_state.mode == "other":
     st.markdown('<div class="gs-step">2. Speak or type what you need help with</div>', unsafe_allow_html=True)
@@ -1350,103 +1499,110 @@ if st.session_state.result:
         st.warning(st.session_state["voice_notice"])
     if st.session_state.summary_audio:
         st.markdown(
-            '<div class="gs-listen-label">▶️ Tap the Play button below to hear it slowly</div>',
+            sb.audio_banner_html(
+                "Tap Play below to hear it slowly",
+                f"Reading gently in {language_label.split(' ')[0]}",
+            ),
             unsafe_allow_html=True,
         )
         st.audio(st.session_state.summary_audio, format="audio/wav", autoplay=True)
     elif not st.session_state.get("voice_notice"):
         st.info("Voice playback is unavailable right now, so please read the large-print card below.")
 
-    # Plain-language Safety Banner (with Scam Red Flags so elders learn what to spot)
+    # Unambiguous Safety / Caution Note (decorative styling never softens warnings)
     red_flags = [str(f) for f in (res.get("red_flags") or []) if str(f).strip()]
     if safety:
         scam_pct = round(safety["scam_prob"] * 100)
         if safety["scam_prob"] >= 0.5:
-            flags_html = ""
-            if red_flags:
-                flags_html = (
-                    '<div style="margin-top:0.55rem;font-weight:600;">Warning signs found:</div>'
-                    + "".join(f'<div style="font-weight:600;">• {html.escape(rf)}</div>' for rf in red_flags)
-                )
             st.markdown(
-                f'<div class="gs-warn-banner">'
-                f'🚨 STOP! This looks like a FAKE or SCAM message{"" if safety.get("offline") else f" ({scam_pct}% risk)"}.<br>'
-                f'Do NOT click any link. Do NOT share your OTP or ATM PIN. Call your family first!'
-                f'{flags_html}'
-                f'</div>',
+                sb.caution_note_html(
+                    title_html=f'🚨 STOP! This looks like a FAKE or SCAM message{"" if safety.get("offline") else f" ({scam_pct}% risk)"}.',
+                    body_html="Do NOT click any link. Do NOT share your OTP or ATM PIN. Call your family first!",
+                    items=red_flags,
+                    level="danger",
+                ),
                 unsafe_allow_html=True,
             )
         elif safety["urgency"] == "urgent_today":
             st.markdown(
-                '<div class="gs-amber-banner">⏰ Important: This paper needs attention today. Please share it with your family.</div>',
+                sb.caution_note_html(
+                    title_html="⏰ Important: This paper needs attention today.",
+                    body_html="Please share it with your family.",
+                    level="amber",
+                ),
                 unsafe_allow_html=True,
             )
         elif safety["urgency"] == "this_week":
             st.markdown(
-                '<div class="gs-amber-banner">📅 Gentle reminder: No panic, just take care of this soon.</div>',
+                sb.caution_note_html(
+                    title_html="📅 Gentle reminder: No panic, just take care of this soon.",
+                    level="amber",
+                ),
                 unsafe_allow_html=True,
             )
         else:
             st.markdown(
-                '<div class="gs-safe-banner">✅ No scam signs found. If anyone asks for money or an OTP, call your family first.</div>',
+                sb.caution_note_html(
+                    title_html="✅ No scam signs found.",
+                    body_html="If anyone ever asks for money or an OTP, call your family first.",
+                    level="safe",
+                ),
                 unsafe_allow_html=True,
             )
     elif not red_flags:
         st.markdown(
-            '<div class="gs-amber-banner">⚠️ The scam check could not run. Ask family before paying or clicking anything.</div>',
+            sb.caution_note_html(
+                title_html="⚠️ The scam check could not run.",
+                body_html="Ask family before paying or clicking anything.",
+                level="amber",
+            ),
             unsafe_allow_html=True,
         )
     elif red_flags:
-        flags_html = "".join(f'<div style="font-weight:600;">• {html.escape(rf)}</div>' for rf in red_flags)
         st.markdown(
-            f'<div class="gs-warn-banner">🚨 Warning signs spotted:{flags_html}</div>',
+            sb.caution_note_html(
+                title_html="🚨 Warning signs spotted:",
+                items=red_flags,
+                level="danger",
+            ),
             unsafe_allow_html=True,
         )
 
-    # Large-print Cream Explanation Card
-    safe_doc_type = html.escape(res["doc_type"])
-    safe_headline = html.escape(res["headline"])
-    points_html = "".join(
-        f'<div class="gs-point">• {html.escape(p)}</div>' for p in res["simple_points"]
-    )
+    # Large-print Desk Paper Explanation Sheet
     st.markdown(
-        f"""
-        <div class="gs-cream-card">
-            <span class="gs-badge">{safe_doc_type}</span>
-            <div class="gs-headline">{safe_headline}</div>
-            {points_html}
-        </div>
-        """,
+        sb.paper_sheet_html(
+            doc_type=str(res["doc_type"]),
+            headline=str(res["headline"]),
+            points=[str(p) for p in res["simple_points"]],
+            kicker="handy desk note",
+        ),
         unsafe_allow_html=True,
     )
 
-    # Structured Medicine Schedule Card (Morning / Afternoon / Night + Only If Needed)
+    # Structured Medicine Schedule Sticky Notes (Morning / Afternoon / Night + Only If Needed)
     med_sched = res.get("medicine_schedule") or {}
     if any(med_sched.get(slot) for slot in ("morning", "afternoon", "night", "as_needed")):
         st.markdown("**💊 Daily Medicine Routine**")
         s_cols = st.columns(3)
         slots = [
-            ("morning", "🌅 Morning"),
-            ("afternoon", "☀️ Afternoon"),
-            ("night", "🌙 Night"),
+            ("morning", "🌅 Morning", "peach"),
+            ("afternoon", "☀️ Afternoon", "butter"),
+            ("night", "🌙 Night", "blue"),
         ]
-        for col, (slot_key, slot_title) in zip(s_cols, slots):
-            slot_items = med_sched.get(slot_key) or []
-            body_html = (
-                "".join(f"<div>• {html.escape(m)}</div>" for m in slot_items)
-                if slot_items
-                else '<div style="opacity:0.6;">None</div>'
-            )
+        for col, (slot_key, slot_title, slot_tone) in zip(s_cols, slots):
+            slot_items = [str(x) for x in (med_sched.get(slot_key) or [])]
             with col:
                 st.markdown(
-                    f'<div class="gs-sched-card"><div class="gs-sched-title">{slot_title}</div>{body_html}</div>',
+                    sb.schedule_slot_html(slot_title, slot_items, slot_tone),
                     unsafe_allow_html=True,
                 )
         if med_sched.get("as_needed"):
-            needed_html = "".join(f"<div>• {html.escape(m)}</div>" for m in med_sched["as_needed"])
             st.markdown(
-                f'<div class="gs-sched-card" style="margin-top:0.5rem;">'
-                f'<div class="gs-sched-title">🩹 Only If Needed</div>{needed_html}</div>',
+                sb.schedule_slot_html(
+                    "🩹 Only If Needed",
+                    [str(x) for x in med_sched["as_needed"]],
+                    "sage",
+                ),
                 unsafe_allow_html=True,
             )
 
@@ -1560,7 +1716,7 @@ if st.session_state.result:
                             st.error(f"{cmp_label} ({entry.get('elapsed', 0)}s): {entry.get('error')}")
 
     # Step 3: Ask a question in their own voice
-    st.divider()
+    st.markdown(sb.scrapbook_divider_html("ask a follow-up question"), unsafe_allow_html=True)
     st.markdown('<div class="gs-step">3. Have a doubt? Ask by speaking</div>', unsafe_allow_html=True)
     st.markdown(
         f'<div class="gs-hint">{html.escape(qa_hint_for_language(lang_cfg["code"], lang_cfg["dialect"]))}</div>',
@@ -1659,6 +1815,7 @@ if st.session_state.result:
         if turn.get("voice_notice"):
             st.caption(f"Note: {turn['voice_notice']}")
         if turn.get("audio"):
+            st.markdown(sb.audio_banner_html("Hear your answer aloud"), unsafe_allow_html=True)
             st.audio(turn["audio"], format="audio/wav")
         if lang_cfg["dialect"] == "mewari" and turn.get("hi"):
             st.caption(f"Hindi: {turn['hi']}")
@@ -1681,15 +1838,7 @@ else:
     family_sub = "You do not have to scan a paper first. Call or message your family anytime with one tap."
 
 if st.session_state.mode in ("paper", "other"):
-    st.markdown(
-        f"""
-        <div class="gs-family-card">
-            <h3>{family_heading}</h3>
-            <p>{family_sub}</p>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    st.markdown(sb.family_bridge_card_html(family_heading, family_sub), unsafe_allow_html=True)
 
     # Voice Agent phone call: shown only when the owner has configured it in Secrets/.env
     call_cfg = {
@@ -1764,8 +1913,8 @@ if SETUP and st.session_state.mode == "paper":
         "Token Factory compares writing styles"
     )
 
-st.divider()
-st.caption("Made with ❤️ for our grandparents ")
+st.markdown(sb.scrapbook_divider_html("with love"), unsafe_allow_html=True)
+st.markdown('<div class="sb-footer">Made with ❤️ for our grandparents &bull; GharSaathi</div>', unsafe_allow_html=True)
 
 # Read the phone's copy once, then keep it up to date
 restored = st.session_state.get("phone_restored", False)

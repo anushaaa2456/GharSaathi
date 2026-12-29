@@ -429,5 +429,42 @@ class TestHelpMe(unittest.TestCase):
         self.assertEqual(help_me.clean_requests([{"message": "m", "status": "paid"}, 5])[0]["status"], "new")
 
 
+class TestScrapbook(unittest.TestCase):
+    def test_avatars_and_cards_escape_user_input(self):
+        import scrapbook as sb
+
+        uri = sb.relationship_avatar_uri("Anusha", "Granddaughter")
+        self.assertTrue(uri.startswith("data:image/svg+xml;base64,"))
+
+        card = sb.contact_card_html(
+            {"name": "<script>x</script>", "relationship": "Daughter", "nickname": "Sunshine <b>hi</b>"},
+            is_star=True,
+            birthday_label="Birthday Tomorrow!",
+        )
+        self.assertNotIn("<script>x</script>", card)
+        self.assertIn("&lt;script&gt;x&lt;/script&gt;", card)
+        self.assertIn("Someone misses you", card)
+        self.assertIn("Birthday Tomorrow!", card)
+
+        pol = sb.polaroid_html("/9j/abc", "Diwali <1999>", "1999", "Lamps", "festival", index=1)
+        self.assertIn("Festival", pol)
+        self.assertNotIn("<1999>", pol)
+
+        pc = sb.postcard_html("Voice", "Hi", "<b>hello</b>", sender_name="Dadi", lang_tag="Hindi")
+        self.assertIn("Dadi", pc)
+        self.assertNotIn("<b>hello</b>", pc)
+
+        warn = sb.caution_note_html("STOP!", "Do not share OTP", ["Fake <link>"], level="danger")
+        self.assertIn("gs-warn-banner", warn)
+        self.assertIn("&lt;link&gt;", warn)
+
+    def test_clean_backup_preserves_relationship_and_nickname(self):
+        contacts, _ = uh.clean_backup(
+            {"contacts": [{"name": "Anusha", "phone": "9876543210", "relationship": "Granddaughter", "nickname": "My sunshine"}]}
+        )
+        self.assertEqual(contacts[0]["relationship"], "Granddaughter")
+        self.assertEqual(contacts[0]["nickname"], "My sunshine")
+
+
 if __name__ == "__main__":
     unittest.main()

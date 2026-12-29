@@ -1,4 +1,4 @@
-"""Help Me Do This: a spoken request becomes a clearly tracked family action, prepared by a Cowork agent."""
+"""Help Me Do This: a spoken request becomes a clearly tracked family note, prepared by a Cowork agent."""
 
 import html
 import json
@@ -9,6 +9,8 @@ from urllib.parse import quote
 import streamlit as st
 
 import sarvam_client as sc
+import scrapbook as sb
+import ui_helpers as uh
 
 STATUS = {
     "new": ("🟡 Not sent yet", "🟡 अभी भेजा नहीं", "🟡 हाल भेज्यो कोनी"),
@@ -83,44 +85,83 @@ def clean_requests(items):
 
 
 def render(api_key, agent_id, tr, speak, lang_code):
+    st.markdown(
+        sb.chapter_banner_html(
+            tr("family helper note", "परिवार के लिए नोट", "घरवाळां सारू नोट"),
+            tr("Help me do this", "यह काम करने में मदद करो", "आ काम करण में मदद करो"),
+            tr(
+                "Speak what you need. We pin a neat little note for your family and never pay, order, or book anything.",
+                "बोलकर बताइए क्या चाहिए। हम परिवार के लिए एक साफ नोट रख देंगे।",
+                "बोल'र बतावो कांई चावे। म्हे घरवाळां सारू साफ नोट राख देवांला।",
+            ),
+        ),
+        unsafe_allow_html=True,
+    )
     clip = st.audio_input(tr("🎤 Tell me what you need", "🎤 बताइए क्या चाहिए", "🎤 बतावो कांई चावे"))
-    if clip is not None and st.session_state.get("help_sig") != hash(clip.getvalue()):
-        try:
-            with st.spinner(tr("Listening...", "सुन रहे हैं...", "सुण रिया हां...")):
-                st.session_state.help_text = sc.dictate_message(audio_bytes=clip.getvalue(), language_code=lang_code, api_key=api_key)["text"]
-            st.session_state.help_sig = hash(clip.getvalue())
-        except sc.SarvamError as exc:
-            st.error(f"{exc} " + tr("You can type below.", "नीचे लिख सकते हैं।", "नीचे लिख सको।"))
+    if clip is not None:
+        sig = uh.audio_signature(clip.getvalue())
+        if st.session_state.get("help_sig") != sig:
+            try:
+                with st.spinner(tr("Listening carefully...", "सुन रहे हैं...", "सुण रिया हां...")):
+                    st.session_state.help_text = sc.dictate_message(audio_bytes=clip.getvalue(), language_code=lang_code, api_key=api_key)["text"]
+                st.session_state.help_sig = sig
+            except sc.SarvamError as exc:
+                st.error(f"{exc} " + tr("You can type below.", "नीचे लिख सकते हैं।", "नीचे लिख सको।"))
     text = st.text_area(tr("Is this right?", "क्या यह सही है?", "कांई आ सही है?"), key="help_text", max_chars=500)
     if re.search(URGENT, text, flags=re.IGNORECASE):
-        st.error(tr("If this is an emergency, call now.", "अगर आपात स्थिति है, तो अभी फ़ोन करें।", "जे जरूरी है तो अबार फोन करो।"))
+        st.markdown(
+            sb.caution_note_html(
+                html.escape(tr("🚨 Emergency! If this is urgent, call now.", "🚨 आपात स्थिति! अभी फ़ोन करें।", "🚨 जरूरी बात! अबार फोन करो।")),
+                body_html=html.escape(tr("Tap the button below to dial 112 right away.", "नीचे दबाकर तुरंत 112 मिलाएँ।", "नीचे दबा'र तुरंत 112 मिलावो।")),
+                level="danger",
+            ),
+            unsafe_allow_html=True,
+        )
         st.link_button("📞 112", "tel:112", type="primary", width="stretch")
-    if text.strip() and st.button(tr("🙏 Yes, help me", "🙏 हाँ, मदद करो", "🙏 हां, मदद करो"), type="primary", width="stretch"):
+    if text.strip() and st.button(tr("🙏 Yes, pin this note for family", "🙏 हाँ, परिवार के लिए नोट रखें", "🙏 हां, घरवाळां सारू नोट राखो"), type="primary", width="stretch"):
         reply = ""
         if agent_id:
             try:
-                with st.spinner(tr("Getting it ready...", "तैयार कर रहे हैं...", "त्यार कर रिया हां...")):
+                with st.spinner(tr("Getting your note ready...", "तैयार कर रहे हैं...", "त्यार कर रिया हां...")):
                     reply = ask_cowork(agent_id, text.strip(), api_key)
             except sc.SarvamError:
                 st.warning(tr("I saved your own words. You can still send them.", "आपके शब्द रख लिए हैं। इन्हें भेज सकते हैं।", "थांरा सबद राख लीधा। अ भेज सको।"))
         plan = parse_plan(reply, text.strip())
         st.session_state.requests = (st.session_state.requests + [{**plan, "status": "new", "date": date.today().isoformat()}])[-10:]
 
+    if st.session_state.requests:
+        st.markdown(sb.scrapbook_divider_html(tr("Your pinned family notes", "आपके रखे हुए नोट", "थांरा राख्या नोट")), unsafe_allow_html=True)
+
+    tone_by_status = {"new": "butter", "asked": "peach", "done": "sage"}
     for i in reversed(range(len(st.session_state.requests))):
         r = st.session_state.requests[i]
-        with st.container(border=True):
-            st.markdown(f"**{tr(*STATUS[r['status']])}** · {html.escape(r['title'])}")
-            if r["status"] == "done":
-                continue
-            st.markdown(html.escape(r["message"]))
-            for step in r["steps"]:
-                st.markdown(f"- {html.escape(step)}")
+        is_done = r["status"] == "done"
+        st.markdown(
+            sb.sticky_note_html(
+                status_label=tr(*STATUS[r["status"]]),
+                title=r["title"],
+                message=r["message"],
+                steps=r["steps"],
+                tone=tone_by_status.get(r["status"], "butter"),
+                date_str=r.get("date", ""),
+                done=is_done,
+            ),
+            unsafe_allow_html=True,
+        )
+        if is_done:
+            continue
+        col_a, col_b = st.columns(2)
+        with col_a:
             if st.button(tr("🔊 Hear it", "🔊 सुनें", "🔊 सुणो"), key=f"req_hear_{i}", width="stretch"):
                 speak(r["message"])
+        with col_b:
             st.link_button(tr("💬 Send to family", "💬 परिवार को भेजें", "💬 घरवाळां ने भेजो"), "https://wa.me/?text=" + quote(r["message"]), width="stretch")
+        col_c, col_d = st.columns(2)
+        with col_c:
             if r["status"] == "new" and st.button(tr("I sent it", "मैंने भेज दिया", "म्हें भेज दीधो"), key=f"req_sent_{i}", width="stretch"):
                 r["status"] = "asked"
                 st.rerun()
+        with col_d:
             if st.button(tr("✅ It is done", "✅ काम हो गया", "✅ काम व्हेग्यो"), key=f"req_done_{i}", width="stretch"):
                 r["status"] = "done"
                 st.rerun()

@@ -336,23 +336,23 @@ def build_printable_summary_html(
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>GharSaathi Summary - {doc_type}</title>
 <style>
-  body {{ font-family: 'Nunito', 'Noto Sans Devanagari', Arial, sans-serif; background: #fffaf2; color: #231914; margin: 0; padding: 24px; line-height: 1.65; font-size: 20px; }}
-  .card {{ max-width: 760px; margin: 0 auto; background: #ffffff; border: 3px solid #d97706; border-radius: 20px; padding: 28px 32px; }}
-  header {{ border-bottom: 2px solid #fde68a; padding-bottom: 14px; margin-bottom: 18px; }}
-  .brand {{ color: #8c3b16; font-weight: 800; font-size: 26px; margin: 0; }}
-  .meta {{ color: #574337; font-size: 16px; margin-top: 4px; }}
-  h1 {{ font-size: 28px; margin: 12px 0; color: #1c130e; }}
-  h2 {{ font-size: 22px; margin: 20px 0 8px; color: #78350f; }}
-  h3 {{ font-size: 19px; margin: 0 0 6px; color: #1e293b; }}
+  body {{ font-family: 'Nunito', 'Noto Sans Devanagari', Arial, sans-serif; background: #FAF3E6; color: #3B261C; margin: 0; padding: 24px; line-height: 1.65; font-size: 20px; }}
+  .card {{ max-width: 760px; margin: 0 auto; background: #FFFDF8; border: 2.5px solid #DFCCB0; border-radius: 22px; padding: 28px 32px; box-shadow: 0 8px 24px rgba(59, 38, 28, 0.10); }}
+  header {{ border-bottom: 2px dashed #DFCCB0; padding-bottom: 14px; margin-bottom: 18px; }}
+  .brand {{ color: #6B2737; font-family: Georgia, 'Noto Serif Devanagari', serif; font-weight: 800; font-size: 28px; margin: 0; }}
+  .meta {{ color: #62463A; font-size: 16px; margin-top: 4px; }}
+  h1 {{ font-family: Georgia, 'Noto Serif Devanagari', serif; font-size: 28px; margin: 12px 0; color: #3B261C; }}
+  h2 {{ font-family: Georgia, 'Noto Serif Devanagari', serif; font-size: 22px; margin: 20px 0 8px; color: #6B2737; }}
+  h3 {{ font-size: 19px; margin: 0 0 6px; color: #3B261C; }}
   ul {{ margin: 6px 0; padding-left: 24px; }}
-  .warn {{ background: #fef2f2; border: 3px solid #dc2626; color: #7f1d1d; border-radius: 14px; padding: 14px 18px; margin: 14px 0; }}
-  .dates {{ background: #fef3c7; border: 2px solid #f59e0b; border-radius: 14px; padding: 12px 18px; margin: 16px 0; }}
-  .note {{ background: #fffbeb; border-left: 5px solid #d97706; padding: 10px 16px; margin: 14px 0; }}
+  .warn {{ background: #FDF2F2; border: 3px solid #B91C1C; border-left: 10px solid #B91C1C; color: #7F1D1D; border-radius: 14px; padding: 14px 18px; margin: 14px 0; }}
+  .dates {{ background: #FDF4D7; border: 2px solid #D9B15F; border-left: 7px solid #C27803; border-radius: 14px; padding: 12px 18px; margin: 16px 0; }}
+  .note {{ background: #FCEADE; border-left: 5px solid #B85D43; border-radius: 10px; padding: 10px 16px; margin: 14px 0; }}
   .grid {{ display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; }}
-  .slot {{ background: #f8fafc; border: 2px solid #cbd5e1; border-radius: 12px; padding: 10px 14px; }}
-  footer {{ margin-top: 22px; font-size: 14px; color: #574337; text-align: center; }}
+  .slot {{ background: #F5EBDA; border: 2px solid #DFCCB0; border-radius: 12px; padding: 10px 14px; }}
+  footer {{ margin-top: 22px; font-size: 14px; color: #62463A; text-align: center; border-top: 1.5px dashed #DFCCB0; padding-top: 12px; }}
   @media print {{ body {{ background: #ffffff; padding: 0; }} .card {{ border-width: 2px; box-shadow: none; }} .no-print {{ display: none; }} }}
-  .print-btn {{ display: inline-block; margin-top: 12px; padding: 10px 18px; background: #b45309; color: #fff; border: none; border-radius: 10px; font-size: 18px; font-weight: 700; cursor: pointer; }}
+  .print-btn {{ display: inline-block; margin-top: 12px; padding: 10px 18px; background: #B85D43; color: #FFFDF8; border: none; border-radius: 12px; font-size: 18px; font-weight: 700; cursor: pointer; }}
 </style>
 </head>
 <body>
