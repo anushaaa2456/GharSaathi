@@ -445,5 +445,9 @@ def build_theme_css(sizes: dict[str, str]) -> str:
     button[kind="primary"] *, a[kind="primary"] * {{ color: #fffaf0 !important; }}
     [data-testid="stCaptionContainer"] p {{ color: #4a352a !important; }}
     .stApp .st-key-menu .stButton button[kind="primary"] {{ background: #8c2f1b !important; color: #fffaf0 !important; border: 2px solid #8c2f1b !important; }}
+    .stApp {{ background-image: radial-gradient(#ead9bd 1px, transparent 1px); background-size: 22px 22px; }}
+    h3 {{ font-family: Georgia, 'Noto Serif Devanagari', serif; color: #6e2a1e; }}
+    .gs-story {{ background: #fffdf7; border: 1px solid #e3cda8; border-left: 8px solid #8c2f1b; border-radius: 18px; padding: 1.1rem 1.2rem; margin: 0.6rem 0; font-family: Georgia, 'Noto Serif Devanagari', serif; font-size: {sizes["headline"]}; line-height: 1.55; color: #2b1a12; box-shadow: 0 6px 18px rgba(80, 40, 15, 0.10); }}
+    [data-testid="stVerticalBlockBorderWrapper"] {{ background: #fffdf7; border-radius: 18px; }}
     </style>
     """

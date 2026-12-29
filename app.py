@@ -20,11 +20,14 @@ from urllib.parse import quote
 
 import streamlit as st
 import streamlit.components.v1 as components
+from datetime import datetime, timedelta, timezone
 from dotenv import load_dotenv
 
 import bridge
 import family_notebook
 import memories
+import help_me
+import story
 import sarvam_client
 import ui_helpers
 
@@ -604,8 +607,27 @@ if st.session_state.mode == "home":
     bridge.guide(tr, speak)
 
 if st.session_state.mode == "home":
+    hour = datetime.now(timezone(timedelta(hours=5, minutes=30))).hour
+    part = 0 if hour < 12 else 1 if hour < 17 else 2
+    st.markdown("### " + ["🌅 ", "🌤️ ", "🪔 "][part] + tr(
+        ["Good morning", "Good afternoon", "Good evening"][part],
+        ["सुप्रभात", "नमस्ते", "शुभ संध्या"][part], "राम राम सा"))
+    st.button(tr("📖 Today's story: tell it to your family", "📖 आज की कहानी सुनाएँ", "📖 आज री वात सुणावो"),
+              key="btn_story", type="primary", width="stretch", on_click=open_mode, args=("story",))
+    st.button(tr("🙏 Help me do this", "🙏 यह काम करने में मदद करो", "🙏 आ काम करण में मदद करो"),
+              key="btn_help_me", type="primary", width="stretch", on_click=open_mode, args=("help_me",))
+    waiting = sum(r["status"] != "done" for r in st.session_state.setdefault("requests", []))
+    if waiting:
+        st.warning(tr("Requests not finished", "अधूरे काम", "अधूरा काम") + f": {waiting}")
     bridge.render_home(active_key or None, save_contacts, speak, tr)
     st.button("🎂 Birthdays and reminders", key="btn_reminders", width="stretch", on_click=open_mode, args=("reminders",))
+
+if st.session_state.mode == "help_me":
+    st.session_state.setdefault("requests", [])
+    help_me.render(active_key or None, get_configured_secret("SARVAM_COWORK_AGENT_ID"), tr, speak, lang_cfg["code"])
+
+if st.session_state.mode == "story":
+    story.render(active_key or None, tr, speak, lang_cfg["code"])
 
 if st.session_state.mode in ("paper", "other"):
     a_col, b_col = st.columns(2)
@@ -969,7 +991,7 @@ elif st.session_state.mode == "reminders":
         backup_payload = json.dumps(
             {
                 "contacts": st.session_state.family_contacts,
-                "events": st.session_state.family_events,
+                "events": st.session_state.family_events, "requests": st.session_state.get("requests", []),
             },
             ensure_ascii=False,
             indent=2,
@@ -1658,79 +1680,80 @@ else:
     family_heading = "📞 Need help or want to talk right now?"
     family_sub = "You do not have to scan a paper first. Call or message your family anytime with one tap."
 
-st.markdown(
-    f"""
-    <div class="gs-family-card">
-        <h3>{family_heading}</h3>
-        <p>{family_sub}</p>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
+if st.session_state.mode in ("paper", "other"):
+    st.markdown(
+        f"""
+        <div class="gs-family-card">
+            <h3>{family_heading}</h3>
+            <p>{family_sub}</p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
 
-# Voice Agent phone call: shown only when the owner has configured it in Secrets/.env
-call_cfg = {
-    key: get_configured_secret(f"SARVAM_{key}")
-    for key in (
-        "ORG_ID", "WORKSPACE_ID", "AGENT_APP_ID", "AGENT_VERSION",
-        "CONNECTION_ID", "AGENT_PHONE", "CALL_ALLOWLIST", "CALL_PIN",
-    )
-}
-if all(call_cfg.values()):
-    with st.expander("🤖 Get a phone call from GharSaathi"):
-        st.caption("A Sarvam Voice Agent rings an approved family number and talks it through.")
-        allowed = [n.strip() for n in call_cfg["CALL_ALLOWLIST"].split(",") if n.strip()]
-        number = st.selectbox("Number to ring", allowed, format_func=lambda n: f"Number ending {n[-4:]}")
-        pin = st.text_input("Family PIN", type="password")
-        if st.button("📞 Ring this phone now", width="stretch"):
-            if not hmac.compare_digest(pin.encode(), call_cfg["CALL_PIN"].encode()):
-                st.warning("That PIN is not right.")
-            elif time.monotonic() - st.session_state.get("last_call_at", -120.0) < 120:
-                st.warning("A call was just placed. Please wait two minutes.")
-            else:
-                try:
-                    res_now = st.session_state.result or {}
-                    place_voice_agent_call(
-                        org_id=call_cfg["ORG_ID"],
-                        workspace_id=call_cfg["WORKSPACE_ID"],
-                        app_id=call_cfg["AGENT_APP_ID"],
-                        app_version=int(call_cfg["AGENT_VERSION"]),
-                        connection_id=call_cfg["CONNECTION_ID"],
-                        agent_phone=call_cfg["AGENT_PHONE"],
-                        user_phone=number,
-                        language_code=lang_cfg["code"],
-                        paper_summary=res_now.get("family_whatsapp_summary", ""),
-                        api_key=active_key or None,
-                    )
-                    st.session_state.last_call_at = time.monotonic()
-                    st.success("Calling now. Please pick up the phone.")
-                except (SarvamError, ValueError) as exc:
-                    st.error(str(exc))
+    # Voice Agent phone call: shown only when the owner has configured it in Secrets/.env
+    call_cfg = {
+        key: get_configured_secret(f"SARVAM_{key}")
+        for key in (
+            "ORG_ID", "WORKSPACE_ID", "AGENT_APP_ID", "AGENT_VERSION",
+            "CONNECTION_ID", "AGENT_PHONE", "CALL_ALLOWLIST", "CALL_PIN",
+        )
+    }
+    if all(call_cfg.values()):
+        with st.expander("🤖 Get a phone call from GharSaathi"):
+            st.caption("A Sarvam Voice Agent rings an approved family number and talks it through.")
+            allowed = [n.strip() for n in call_cfg["CALL_ALLOWLIST"].split(",") if n.strip()]
+            number = st.selectbox("Number to ring", allowed, format_func=lambda n: f"Number ending {n[-4:]}")
+            pin = st.text_input("Family PIN", type="password")
+            if st.button("📞 Ring this phone now", width="stretch"):
+                if not hmac.compare_digest(pin.encode(), call_cfg["CALL_PIN"].encode()):
+                    st.warning("That PIN is not right.")
+                elif time.monotonic() - st.session_state.get("last_call_at", -120.0) < 120:
+                    st.warning("A call was just placed. Please wait two minutes.")
+                else:
+                    try:
+                        res_now = st.session_state.result or {}
+                        place_voice_agent_call(
+                            org_id=call_cfg["ORG_ID"],
+                            workspace_id=call_cfg["WORKSPACE_ID"],
+                            app_id=call_cfg["AGENT_APP_ID"],
+                            app_version=int(call_cfg["AGENT_VERSION"]),
+                            connection_id=call_cfg["CONNECTION_ID"],
+                            agent_phone=call_cfg["AGENT_PHONE"],
+                            user_phone=number,
+                            language_code=lang_cfg["code"],
+                            paper_summary=res_now.get("family_whatsapp_summary", ""),
+                            api_key=active_key or None,
+                        )
+                        st.session_state.last_call_at = time.monotonic()
+                        st.success("Calling now. Please pick up the phone.")
+                    except (SarvamError, ValueError) as exc:
+                        st.error(str(exc))
 
-saved_contacts: list[dict[str, str]] = st.session_state.family_contacts
-if saved_contacts:
-    for contact in saved_contacts:
-        name = contact["name"]
-        phone = contact["phone"]
-        if not phone:
-            continue
-        wa_digits = normalize_phone_digits(phone)
-        tel_href = format_tel_href(phone)
-        wa_href = f"https://wa.me/{wa_digits}?text={quote(help_msg)}"
-        call_col, wa_col = st.columns(2)
-        with call_col:
-            st.link_button(f"📞 Call {name}", tel_href, width="stretch")
-        with wa_col:
-            st.link_button(f"📲 WhatsApp {name}", wa_href, width="stretch")
-else:
-    st.link_button(
-        "📲 Ask Family to Call Me (WhatsApp)",
-        f"https://wa.me/?text={quote(help_msg)}",
-        width="stretch",
-    )
-    st.caption(
-         "Family can add names and numbers on the Home screen."
-    )
+    saved_contacts: list[dict[str, str]] = st.session_state.family_contacts
+    if saved_contacts:
+        for contact in saved_contacts:
+            name = contact["name"]
+            phone = contact["phone"]
+            if not phone:
+                continue
+            wa_digits = normalize_phone_digits(phone)
+            tel_href = format_tel_href(phone)
+            wa_href = f"https://wa.me/{wa_digits}?text={quote(help_msg)}"
+            call_col, wa_col = st.columns(2)
+            with call_col:
+                st.link_button(f"📞 Call {name}", tel_href, width="stretch")
+            with wa_col:
+                st.link_button(f"📲 WhatsApp {name}", wa_href, width="stretch")
+    else:
+        st.link_button(
+            "📲 Ask Family to Call Me (WhatsApp)",
+            f"https://wa.me/?text={quote(help_msg)}",
+            width="stretch",
+        )
+        st.caption(
+             "Family can add names and numbers on the Home screen."
+        )
 
 if SETUP and st.session_state.mode == "paper":
   with st.expander("👪 For family and judges: how this works"):
@@ -1757,6 +1780,8 @@ if not restored and stored is not None:
     try:
         data = json.loads(stored)
         contacts, events = clean_backup(data)
+        if not st.session_state.get("requests"):
+            st.session_state.requests = help_me.clean_requests(data.get("requests"))
         if isinstance(data.get("prefs"), dict):
             st.session_state.saved_prefs = data["prefs"]
         if contacts and not st.session_state.family_contacts:

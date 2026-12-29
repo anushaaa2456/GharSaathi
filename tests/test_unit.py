@@ -410,5 +410,24 @@ class TestApiFailures(unittest.TestCase):
             self.assertEqual(bridge.find([], "बगीचा", None), [])
 
 
+class TestStory(unittest.TestCase):
+    def test_question_rotates_daily(self):
+        from datetime import date
+
+        import story
+
+        self.assertNotEqual(story.question_of_the_day(date(2027, 1, 1)), story.question_of_the_day(date(2027, 1, 2)))
+
+
+class TestHelpMe(unittest.TestCase):
+    def test_plan_and_fallback(self):
+        import help_me
+
+        plan = help_me.parse_plan('ok {"title": "Medicine", "message": "Please get Telma", "steps": ["Buy"]}', "x")
+        self.assertEqual((plan["title"], plan["steps"]), ("Medicine", ["Buy"]))
+        self.assertEqual(help_me.parse_plan("", "need help")["message"], "need help")
+        self.assertEqual(help_me.clean_requests([{"message": "m", "status": "paid"}, 5])[0]["status"], "new")
+
+
 if __name__ == "__main__":
     unittest.main()

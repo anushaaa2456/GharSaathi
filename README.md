@@ -17,6 +17,14 @@ My grandparents speak Mewari, but prescriptions, bills and bank messages arrive 
 ## Made for grandparents
 One big Call button per person, main actions in Hindi or Mewari, and a **How do I use this?** button that reads the steps aloud.
 
+## Help me do this
+A grandparent says what they need. A Cowork agent turns it into a short family note with next steps. It stays "Waiting for family" until a person confirms it is done. The app never orders, pays or books anything.
+
+Setup: create an agent in Cowork named "GharSaathi Helper" with **no connectors** (anyone using the app can send it text), then add its ID as `SARVAM_COWORK_AGENT_ID` in your secrets. Without it, the grandparent's own words are saved and can still be sent.
+
+## Story of the day
+One gentle question each day. A grandparent answers by voice, can turn it into a storybook page, hears it back, keeps it and sends it to family in their language.
+
 ## The loop: remember, reach out, connect, remember again
 | Section | What happens |
 |---|---|
