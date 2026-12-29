@@ -455,10 +455,10 @@ if not SETUP:
 text_size_label = st.radio("Text size · अक्षर", list(TEXT_SIZES), key="text_size", horizontal=True)
 sizes = TEXT_SIZES[text_size_label]
 
-# Scrapbook design system CSS (high-contrast inks, vintage paper textures, large touch targets)
+# Scrapbook design system CSS (inject via st.html so Markdown never parses CSS rules)
+st.html(build_theme_css(sizes))
 st.markdown(
-    build_theme_css(sizes)
-    + sb.hero_html(
+    sb.hero_html(
         language_label.split(" ")[0],
         "Show any confusing paper, send voice postcards, keep family memories, and hear warm answers in",
     ),
